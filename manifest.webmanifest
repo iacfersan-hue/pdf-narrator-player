@@ -1,0 +1,10 @@
+{
+  "name": "PDF Narrator Player",
+  "short_name": "Narrator",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#0b1020",
+  "theme_color": "#111827",
+  "lang": "es",
+  "description": "Reproductor privado de audiolibros en Google Drive"
+}
