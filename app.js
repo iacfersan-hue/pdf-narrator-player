@@ -292,3 +292,25 @@ async function findOnlineCover(f){
 }
 $("coverClose").onclick=()=>$("coverSearch").close();
 $("completeLibrary").onclick=()=>{const f=cloudUniqueAudio().find(x=>!hasCloudCover(x));if(f)findOnlineCover(f);else status("Todos los audiolibros tienen carátula.");};
+
+async function linkDriveFiles(){
+ try{
+ authorized();
+ const key=$("pickerKey").value.trim();
+ if(!key)throw Error("Introduce la clave API de Google Picker.");
+ localStorage.setItem("narratorPickerKey",key);
+ if(!window.gapi)throw Error("Google Picker todavía no ha cargado. Recarga la página.");
+ await new Promise((resolve,reject)=>gapi.load("picker",{callback:resolve,onerror:reject,timeout:15000,ontimeout:reject}));
+ const project=$("clientId").value.trim().split("-")[0];
+ if(!/^\d+$/.test(project))throw Error("ID OAuth incorrecto.");
+ const view=new google.picker.DocsView().setIncludeFolders(true).setSelectFolderEnabled(false);
+ const picker=new google.picker.PickerBuilder().setAppId(project).setDeveloperKey(key).setOAuthToken(S.token).setOrigin(location.origin).addView(view).enableFeature(google.picker.Feature.MULTISELECT_ENABLED).setTitle("Autorizar archivos de PDF Narrator").setCallback(async data=>{
+ if(data.action!==google.picker.Action.PICKED)return;
+ await reload();
+ status("Selección autorizada. Archivos visibles: "+S.files.length+". No se ha copiado ni eliminado ningún archivo.");
+ }).build();
+ picker.setVisible(true);
+ }catch(e){status("Picker: "+(e?.message||"No se pudo cargar Google Picker."));}
+}
+$("pickerKey").value=localStorage.getItem("narratorPickerKey")||"";
+$("linkDrive").onclick=linkDriveFiles;
