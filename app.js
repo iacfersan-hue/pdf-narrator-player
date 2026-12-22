@@ -102,6 +102,27 @@ $("disconnect").addEventListener("click",()=>{
  try{if(S.token)google.accounts.oauth2.revoke(S.token,()=>{});}catch{}
  S.token=null;S.book=null;cleanupUrls();$("audio").pause();$("audio").removeAttribute("src");$("libraryPanel").classList.add("hidden");$("playPanel").classList.add("hidden");$("connect").disabled=false;$("disconnect").disabled=true;status("Sesión finalizada.");
 });
+async function uploadAudio(file){
+ authorized();
+ if(!AUDIO_EXT.test(file.name)&&!MIME_AUDIO.test(file.type||""))throw new Error("Formato no compatible: "+file.name);
+ // Google Drive multipart upload; files created via the web OAuth client remain visible with drive.file on other devices.
+ const meta={name:file.name,mimeType:file.type||"audio/mp4"};
+ const form=new FormData();
+ form.append("metadata",new Blob([JSON.stringify(meta)],{type:"application/json"}));
+ form.append("file",file,file.name);
+ await api("/upload/drive/v3/files?uploadType=multipart&fields=id,name,mimeType",{method:"POST",body:form});
+}
+$("uploadButton").addEventListener("click",async()=>{
+ const files=Array.from($("uploadFiles").files||[]);
+ if(!S.token){status("Primero inicia sesión.");return;}
+ if(!files.length){status("Selecciona al menos un audiolibro.");return;}
+ if(files.some(f=>f.size>50*1024*1024)&&!confirm("Hay archivos superiores a 50 MB. La subida puede utilizar bastante memoria. ¿Continuar?"))return;
+ $("uploadButton").disabled=true;
+ try{
+  for(const [i,file] of files.entries()){status("Subiendo "+(i+1)+"/"+files.length+": "+file.name+" ("+(file.size/1048576).toFixed(1)+" MB)…");await uploadAudio(file);}
+  $("uploadFiles").value="";await reload();status("Audiolibros cargados en Google Drive privado.");
+ }catch(e){status("Error al subir: "+e.message);}finally{$("uploadButton").disabled=false;}
+});
 $("refresh").addEventListener("click",reload);
 $("bookmark").addEventListener("click",()=>saveProgress().then(()=>{status("Posición guardada.");renderBooks();}).catch(e=>status(e.message)));
 $("audio").addEventListener("timeupdate",()=>{
