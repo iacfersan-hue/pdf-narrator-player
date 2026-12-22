@@ -99,10 +99,10 @@ async function renderBooks(){
   div.innerHTML='<div class="grow"><div class="title">'+escapeHTML(cloudTitle(f))+'</div><div class="muted small">'+(progress?'Continuar en '+fmt(progress.seconds):'Sin comenzar')+'</div></div>';
   const btn=document.createElement("button");btn.textContent=progress?"Continuar":"Escuchar";
   btn.addEventListener("click",()=>playFile(f).catch(e=>status(e.message)));
-  const art=document.createElement("div");art.className="book-art";art.textContent=cloudTitle(f);div.prepend(art);
+  const art=document.createElement("div");art.className="book-art";art.textContent=cloudTitle(f);div.prepend(art);loadCloudCover(f,art);
   const pct=progress?.duration>0?Math.max(0,Math.min(100,100*progress.seconds/progress.duration)):0;
   const track=document.createElement("div");track.className="progress-track";const fill=document.createElement("span");fill.style.width=pct+"%";track.append(fill);div.append(track);
-  div.appendChild(btn);target.appendChild(div);
+  div.appendChild(btn);const coverBtn=document.createElement("button");coverBtn.textContent="Cambiar carátula";coverBtn.className="cover-edit";coverBtn.onclick=()=>chooseCloudCover(f);div.append(coverBtn);target.appendChild(div);
  }
 }
 async function playFile(file){
@@ -115,7 +115,7 @@ async function playFile(file){
   const b=await getBlob(file.id);
   const url=URL.createObjectURL(b);S.objectUrl=url;S.book=file;
   audio.src=url;S.switching=false;
-  $("nowTitle").textContent=cloudTitle(file);if($("nowArt"))$("nowArt").textContent=cloudTitle(file);$("nowAuthor").textContent="";
+  $("nowTitle").textContent=cloudTitle(file);if($("nowArt")){$("nowArt").textContent=cloudTitle(file);loadCloudCover(file,$("nowArt"));}$("nowAuthor").textContent="";
   $("playPanel").classList.remove("hidden");if($("navPlayer"))showCloudSection("player");
   const saved=S.progress.items[file.id]?.seconds||0;
   audio.onloadedmetadata=()=>{if(saved>0&&saved<audio.duration-2)audio.currentTime=saved;};
@@ -222,3 +222,23 @@ function showCloudSection(which){
 bind("navLibrary","click",()=>showCloudSection("library"));
 bind("navPlayer","click",()=>showCloudSection("player"));
 bind("navAccount","click",()=>showCloudSection("account"));
+
+function coverName(f){return "narrator-cover-"+f.id;}
+async function loadCloudCover(f,el){
+ const match=S.files.find(x=>x.name===coverName(f)&&/^image\//.test(x.mimeType||""));
+ if(!match)return;
+ try{const blob=await getBlob(match.id);if(!el.isConnected||!S.token)return;const url=URL.createObjectURL(blob);const img=document.createElement("img");img.alt="Carátula de "+cloudTitle(f);img.onload=img.onerror=()=>URL.revokeObjectURL(url);img.src=url;el.replaceChildren(img);}catch(e){status("No se pudo cargar una carátula: "+e.message);}
+}
+function chooseCloudCover(f){
+ const input=document.createElement("input");input.type="file";input.accept="image/jpeg,image/png,image/webp";
+ input.onchange=async()=>{
+ const file=input.files[0];if(!file)return;
+ if(!["image/jpeg","image/png","image/webp"].includes(file.type)||file.size>5*1024*1024){status("Selecciona una imagen JPG, PNG o WebP de hasta 5 MB.");return;}
+ try{
+ const name=coverName(f),existing=S.files.find(x=>x.name===name);
+ if(existing){await api("/upload/drive/v3/files/"+encodeURIComponent(existing.id)+"?uploadType=media",{method:"PATCH",headers:{"Content-Type":file.type},body:file});}
+ else{const form=new FormData();form.append("metadata",new Blob([JSON.stringify({name,mimeType:file.type})],{type:"application/json"}));form.append("file",file,file.name);await api("/upload/drive/v3/files?uploadType=multipart&fields=id,name",{method:"POST",body:form});}
+ S.files=await listFiles();await renderBooks();if(S.book?.id===f.id&&$("nowArt"))loadCloudCover(f,$("nowArt"));status("Carátula guardada en Google Drive.");
+ }catch(e){status("Error al guardar carátula: "+e.message);}
+ };input.click();
+}
