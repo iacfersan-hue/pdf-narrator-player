@@ -1,6 +1,6 @@
 /* PDF Narrator Player — no backend; all private content stays in Google Drive. */
 "use strict";
-const S={token:null,tokenClient:null,files:[],book:null,progressId:null,lastSave:0,objectUrl:null,coverUrls:[]};
+const S={token:null,tokenClient:null,files:[],book:null,progressId:null,lastSave:0,objectUrl:null,coverUrls:[],writeQueue:Promise.resolve(),switching:false};
 const $=id=>document.getElementById(id);
 const SCOPE="https://www.googleapis.com/auth/drive.file";
 const MIME_AUDIO=/^audio\//;
@@ -51,22 +51,39 @@ async function loadProgress(){
  if(!file){S.progressId=null;S.progress={version:1,items:{}};return;}
  try{const b=await getBlob(file.id);const v=JSON.parse(await b.text());S.progress=v&&v.items?v:{version:1,items:{}};S.progressId=file.id;}catch(e){S.progress={version:1,items:{}};S.progressId=null;status("No se pudo leer el progreso: "+e.message);}
 }
-async function saveProgress(){
- if(!S.book||!S.token)return;
- const a=$("audio"),pos=a.currentTime;if(!Number.isFinite(pos))return;
- const rec={seconds:pos,updated_at:new Date().toISOString(),duration:Number.isFinite(a.duration)?a.duration:0,title:S.book.name};
- S.progress.items[S.book.id]=rec;
- const content=new Blob([JSON.stringify(S.progress,null,2)],{type:"application/json"});
- const meta={name:PROGRESS_NAME,mimeType:"application/json"};
- if(S.progressId){
-  const res=await request("/upload/drive/v3/files/"+encodeURIComponent(S.progressId)+"?uploadType=media",{method:"PATCH",headers:{"Content-Type":"application/json"},body:content});
-  await res.json();
- }else{
-  const form=new FormData();form.append("metadata",new Blob([JSON.stringify(meta)],{type:"application/json"}));form.append("file",content,PROGRESS_NAME);
-  const created=await api("/upload/drive/v3/files?uploadType=multipart&fields=id,name",{method:"POST",body:form});S.progressId=created.id;
- }
- S.lastSave=Date.now();
+function saveProgress(){
+ if(!S.book||!S.token||S.switching)return Promise.resolve();
+ const a=$("audio"),pos=a.currentTime,book=S.book;
+ if(!Number.isFinite(pos))return Promise.resolve();
+ const rec={seconds:pos,updated_at:new Date().toISOString(),duration:Number.isFinite(a.duration)?a.duration:0,title:book.name};
+ S.progress.items[book.id]=rec;
+ S.writeQueue=S.writeQueue.catch(()=>{}).then(async()=>{
+  // Merge remote state before writing to preserve progress made by another device.
+  if(S.progressId){
+   try{
+    const b=await getBlob(S.progressId);
+    const remote=JSON.parse(await b.text());
+    if(remote&&remote.items)for(const [id,entry] of Object.entries(remote.items)){
+     const local=S.progress.items[id];
+     if(!local||String(entry.updated_at||"")>String(local.updated_at||""))S.progress.items[id]=entry;
+    }
+   }catch(e){status("No se pudo consultar el progreso remoto: "+e.message);throw e;}
+  }
+  const content=new Blob([JSON.stringify(S.progress,null,2)],{type:"application/json"});
+  if(S.progressId){
+   await api("/upload/drive/v3/files/"+encodeURIComponent(S.progressId)+"?uploadType=media",{method:"PATCH",headers:{"Content-Type":"application/json"},body:content});
+  }else{
+   const form=new FormData();
+   form.append("metadata",new Blob([JSON.stringify({name:PROGRESS_NAME,mimeType:"application/json"})],{type:"application/json"}));
+   form.append("file",content,PROGRESS_NAME);
+   const created=await api("/upload/drive/v3/files?uploadType=multipart&fields=id,name",{method:"POST",body:form});
+   S.progressId=created.id;
+  }
+  S.lastSave=Date.now();
+ });
+ return S.writeQueue;
 }
+
 async function renderBooks(){
  const target=$("books");target.replaceChildren();
  const audios=S.files.filter(f=>MIME_AUDIO.test(f.mimeType||"")||AUDIO_EXT.test(f.name||""));
@@ -84,17 +101,19 @@ async function renderBooks(){
 async function playFile(file){
  try{
   if(S.book)await saveProgress();
+  S.switching=true;
+  const audio=$("audio");audio.pause();audio.removeAttribute("src");
   cleanupUrls();
   status("Preparando "+file.name+"…");
   const b=await getBlob(file.id);
   const url=URL.createObjectURL(b);S.objectUrl=url;S.book=file;
-  const audio=$("audio");audio.pause();audio.src=url;
+  audio.src=url;S.switching=false;
   $("nowTitle").textContent=file.name;$("nowAuthor").textContent="";
   $("playPanel").classList.remove("hidden");
   const saved=S.progress.items[file.id]?.seconds||0;
   audio.onloadedmetadata=()=>{if(saved>0&&saved<audio.duration-2)audio.currentTime=saved;};
   await audio.play();status("Reproduciendo "+file.name);
- }catch(e){status("No se pudo iniciar: "+e.message);throw e;}
+ }catch(e){S.switching=false;status("No se pudo iniciar: "+e.message);throw e;}
 }
 $("clientId").value=localStorage.getItem("pdfNarratorWebClientId")||"";
 $("connect").addEventListener("click",connect);
