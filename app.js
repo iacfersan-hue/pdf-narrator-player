@@ -13,7 +13,7 @@ function authorized(){if(!S.token)throw new Error("Conecta tu cuenta de Google."
 async function request(path,opts={}){
  authorized();
  const res=await fetch("https://www.googleapis.com"+path,{...opts,headers:{Authorization:"Bearer "+S.token,...(opts.headers||{})}});
- if(!res.ok){let detail=await res.text();if(res.status===401){S.token=null;$("connect").disabled=false;$("disconnect").disabled=true;}throw new Error("Google Drive HTTP "+res.status+": "+detail.slice(0,250));}
+ if(!res.ok){let detail=await res.text();if(res.status===401){try{sessionStorage.removeItem("narratorSession");}catch{}S.token=null;$("connect").disabled=false;$("disconnect").disabled=true;}throw new Error("Google Drive HTTP "+res.status+": "+detail.slice(0,250));}
  return res;
 }
 async function api(path,opts={}){return(await request(path,opts)).json();}
@@ -37,10 +37,11 @@ function connect(){
  S.tokenClient=google.accounts.oauth2.initTokenClient({client_id:id,scope:SCOPE,callback:async response=>{
   if(response.error){status("Google OAuth: "+response.error);return;}
   S.token=response.access_token;
+  try{sessionStorage.setItem("narratorSession",JSON.stringify({token:S.token,expires:Date.now()+Math.max(0,Number(response.expires_in||0)-60)*1000,client:id}));}catch{}
   $("connect").disabled=true;$("disconnect").disabled=false;
   await reload();
  }});
- S.tokenClient.requestAccessToken({prompt:"consent"});
+ S.tokenClient.requestAccessToken({prompt:""});
 }
 async function reload(){
  try{status("Consultando Google Drive…");S.files=await listFiles();await loadProgress();await renderBooks();$("libraryPanel").classList.remove("hidden");status("Conectado. Archivos visibles: "+S.files.length);}
@@ -123,6 +124,7 @@ $("clientId").value=localStorage.getItem("pdfNarratorWebClientId")||"";
 $("connect").addEventListener("click",connect);
 $("disconnect").addEventListener("click",()=>{
  try{if(S.token)google.accounts.oauth2.revoke(S.token,()=>{});}catch{}
+ try{sessionStorage.removeItem("narratorSession");}catch{}
  S.token=null;S.book=null;cleanupUrls();$("audio").pause();$("audio").removeAttribute("src");$("libraryPanel").classList.add("hidden");$("playPanel").classList.add("hidden");$("connect").disabled=false;$("disconnect").disabled=true;status("Sesión finalizada.");
 });
 async function uploadAudio(file){
@@ -197,3 +199,12 @@ function cloudUniqueAudio(){
  }
  return [...groups.values()];
 }
+
+(function restoreSession(){
+ try{
+ const saved=JSON.parse(sessionStorage.getItem("narratorSession")||"null");
+ if(saved&&saved.client===$("clientId").value.trim()&&saved.expires>Date.now()&&typeof saved.token==="string"){
+ S.token=saved.token;$("connect").disabled=true;$("disconnect").disabled=false;reload();
+ }else sessionStorage.removeItem("narratorSession");
+ }catch{}
+})();
