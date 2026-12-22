@@ -21,7 +21,7 @@ async function getBlob(id){return(await request("/drive/v3/files/"+encodeURIComp
 async function listFiles(){
  let files=[],pageToken;
  do{
-   const q=new URLSearchParams({q:"trashed = false",fields:"nextPageToken,files(id,name,mimeType,description,size,parents,appProperties)",pageSize:"1000"});
+   const q=new URLSearchParams({q:"trashed = false",fields:"nextPageToken,files(id,name,mimeType,description,size,parents,appProperties,md5Checksum)",pageSize:"1000"});
    if(pageToken)q.set("pageToken",pageToken);
    const v=await api("/drive/v3/files?"+q);
    files.push(...(v.files||[]));pageToken=v.nextPageToken;
@@ -86,16 +86,16 @@ function saveProgress(){
 
 async function renderBooks(){
  const target=$("books");target.replaceChildren();
- const audios=S.files.filter(f=>MIME_AUDIO.test(f.mimeType||"")||AUDIO_EXT.test(f.name||""));
+ const audios=cloudUniqueAudio();
  if(!audios.length){target.innerHTML='<p class="muted">Todavía no hay audiolibros accesibles para esta aplicación. En la siguiente fase conectaremos la exportación de Windows.</p>';return;}
  const records=audios.map(f=>S.progress.items[f.id]).filter(Boolean);
  if($("countBooks")){$("countBooks").textContent=audios.length;$("countStarted").textContent=records.filter(p=>p.seconds>0&&!(p.duration>0&&p.seconds>=p.duration-2)).length;$("countFinished").textContent=records.filter(p=>p.duration>0&&p.seconds>=p.duration-2).length;}
  const query=($("searchBooks")?.value||"").toLocaleLowerCase("es");
  audios.sort((a,b)=>$("sortBooks")?.value==="name"?a.name.localeCompare(b.name,"es"):String(S.progress.items[b.id]?.updated_at||"").localeCompare(String(S.progress.items[a.id]?.updated_at||""))||a.name.localeCompare(b.name,"es"));
- for(const f of audios.filter(f=>f.name.toLocaleLowerCase("es").includes(query))){
+ for(const f of audios.filter(f=>cloudTitle(f).toLocaleLowerCase("es").includes(query))){
   const div=document.createElement("div");div.className="book";
   const progress=S.progress.items[f.id];
-  div.innerHTML='<div class="grow"><div class="title">'+escapeHTML(f.name)+'</div><div class="muted small">'+(progress?'Continuar en '+fmt(progress.seconds):'Sin comenzar')+'</div></div>';
+  div.innerHTML='<div class="grow"><div class="title">'+escapeHTML(cloudTitle(f))+'</div><div class="muted small">'+(progress?'Continuar en '+fmt(progress.seconds):'Sin comenzar')+'</div></div>';
   const btn=document.createElement("button");btn.textContent=progress?"Continuar":"Escuchar";
   btn.addEventListener("click",()=>playFile(f).catch(e=>status(e.message)));
   div.appendChild(btn);target.appendChild(div);
@@ -111,7 +111,7 @@ async function playFile(file){
   const b=await getBlob(file.id);
   const url=URL.createObjectURL(b);S.objectUrl=url;S.book=file;
   audio.src=url;S.switching=false;
-  $("nowTitle").textContent=file.name;$("nowAuthor").textContent="";
+  $("nowTitle").textContent=cloudTitle(file);$("nowAuthor").textContent="";
   $("playPanel").classList.remove("hidden");
   const saved=S.progress.items[file.id]?.seconds||0;
   audio.onloadedmetadata=()=>{if(saved>0&&saved<audio.duration-2)audio.currentTime=saved;};
@@ -185,3 +185,15 @@ bind("attachText","click",async()=>{
  S.files=await listFiles();if(S.book?.id===book.id)await loadReader(book);status("Texto guardado en Google Drive.");
  }catch(e){status("Error al guardar texto: "+e.message);}
 });
+
+function cloudTitle(f){return f.name==="7.m4b"?"Doce pilares":f.name.replace(/\.(m4b|mp3|m4a|wav|ogg|aac)$/i,"").replace(/\s*\(z-lib\.org\)/gi,"");}
+function cloudUniqueAudio(){
+ const groups=new Map();
+ for(const f of S.files.filter(f=>MIME_AUDIO.test(f.mimeType||"")||AUDIO_EXT.test(f.name||""))){
+  const key=f.md5Checksum&&f.size?"hash:"+f.md5Checksum+":"+f.size:"id:"+f.id;
+  const old=groups.get(key);
+  const score=x=>S.progress?.items?.[x.id];
+  if(!old|| (score(f)&&(!score(old)||String(score(f).updated_at||"")>String(score(old).updated_at||""))))groups.set(key,f);
+ }
+ return [...groups.values()];
+}
