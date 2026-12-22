@@ -44,7 +44,7 @@ function connect(){
  S.tokenClient.requestAccessToken({prompt:""});
 }
 async function reload(){
- try{status("Consultando Google Drive…");S.files=await listFiles();await loadProgress();await renderBooks();$("libraryPanel").classList.remove("hidden");status("Conectado. Archivos visibles: "+S.files.length);}
+ try{status("Consultando Google Drive…");S.files=await listFiles();await loadProgress();await renderBooks();$("libraryPanel").classList.remove("hidden");if($("accountDetails"))$("accountDetails").open=false;status("Conectado. Archivos visibles: "+S.files.length);}
  catch(e){status(String(e.message||e));}
 }
 async function loadProgress(){
@@ -99,6 +99,9 @@ async function renderBooks(){
   div.innerHTML='<div class="grow"><div class="title">'+escapeHTML(cloudTitle(f))+'</div><div class="muted small">'+(progress?'Continuar en '+fmt(progress.seconds):'Sin comenzar')+'</div></div>';
   const btn=document.createElement("button");btn.textContent=progress?"Continuar":"Escuchar";
   btn.addEventListener("click",()=>playFile(f).catch(e=>status(e.message)));
+  const art=document.createElement("div");art.className="book-art";art.textContent=cloudTitle(f);div.prepend(art);
+  const pct=progress?.duration>0?Math.max(0,Math.min(100,100*progress.seconds/progress.duration)):0;
+  const track=document.createElement("div");track.className="progress-track";const fill=document.createElement("span");fill.style.width=pct+"%";track.append(fill);div.append(track);
   div.appendChild(btn);target.appendChild(div);
  }
 }
@@ -112,8 +115,8 @@ async function playFile(file){
   const b=await getBlob(file.id);
   const url=URL.createObjectURL(b);S.objectUrl=url;S.book=file;
   audio.src=url;S.switching=false;
-  $("nowTitle").textContent=cloudTitle(file);$("nowAuthor").textContent="";
-  $("playPanel").classList.remove("hidden");
+  $("nowTitle").textContent=cloudTitle(file);if($("nowArt"))$("nowArt").textContent=cloudTitle(file);$("nowAuthor").textContent="";
+  $("playPanel").classList.remove("hidden");if($("navPlayer"))showCloudSection("player");
   const saved=S.progress.items[file.id]?.seconds||0;
   audio.onloadedmetadata=()=>{if(saved>0&&saved<audio.duration-2)audio.currentTime=saved;};
   if($("reader"))loadReader(file);
@@ -208,3 +211,14 @@ function cloudUniqueAudio(){
  }else sessionStorage.removeItem("narratorSession");
  }catch{}
 })();
+
+function showCloudSection(which){
+ const panel=which==="player"?$("playPanel"):which==="account"?$("accountPanel"):$("libraryPanel");
+ if(panel.classList.contains("hidden")){status(which==="player"?"Selecciona un audiolibro primero.":"Conecta tu cuenta de Google.");$("accountPanel").scrollIntoView({behavior:"smooth"});return;}
+ if(which==="account")$("accountDetails").open=true;
+ for(const [id,key] of [["navLibrary","library"],["navPlayer","player"],["navAccount","account"]]){const el=$(id);if(el){if(key===which)el.setAttribute("aria-current","page");else el.removeAttribute("aria-current");}}
+ panel.scrollIntoView({behavior:"smooth",block:"start"});
+}
+bind("navLibrary","click",()=>showCloudSection("library"));
+bind("navPlayer","click",()=>showCloudSection("player"));
+bind("navAccount","click",()=>showCloudSection("account"));
