@@ -88,8 +88,11 @@ async function renderBooks(){
  const target=$("books");target.replaceChildren();
  const audios=S.files.filter(f=>MIME_AUDIO.test(f.mimeType||"")||AUDIO_EXT.test(f.name||""));
  if(!audios.length){target.innerHTML='<p class="muted">Todavía no hay audiolibros accesibles para esta aplicación. En la siguiente fase conectaremos la exportación de Windows.</p>';return;}
- audios.sort((a,b)=>a.name.localeCompare(b.name,"es"));
- for(const f of audios){
+ const records=audios.map(f=>S.progress.items[f.id]).filter(Boolean);
+ if($("countBooks")){$("countBooks").textContent=audios.length;$("countStarted").textContent=records.filter(p=>p.seconds>0&&!(p.duration>0&&p.seconds>=p.duration-2)).length;$("countFinished").textContent=records.filter(p=>p.duration>0&&p.seconds>=p.duration-2).length;}
+ const query=($("searchBooks")?.value||"").toLocaleLowerCase("es");
+ audios.sort((a,b)=>$("sortBooks")?.value==="name"?a.name.localeCompare(b.name,"es"):String(S.progress.items[b.id]?.updated_at||"").localeCompare(String(S.progress.items[a.id]?.updated_at||""))||a.name.localeCompare(b.name,"es"));
+ for(const f of audios.filter(f=>f.name.toLocaleLowerCase("es").includes(query))){
   const div=document.createElement("div");div.className="book";
   const progress=S.progress.items[f.id];
   div.innerHTML='<div class="grow"><div class="title">'+escapeHTML(f.name)+'</div><div class="muted small">'+(progress?'Continuar en '+fmt(progress.seconds):'Sin comenzar')+'</div></div>';
@@ -112,7 +115,8 @@ async function playFile(file){
   $("playPanel").classList.remove("hidden");
   const saved=S.progress.items[file.id]?.seconds||0;
   audio.onloadedmetadata=()=>{if(saved>0&&saved<audio.duration-2)audio.currentTime=saved;};
-  await audio.play();status("Reproduciendo "+file.name);
+  if($("reader"))loadReader(file);
+  try{await audio.play();status("Reproduciendo "+file.name);}catch(e){status("Audio preparado. Pulsa reproducir.");}
  }catch(e){S.switching=false;status("No se pudo iniciar: "+e.message);throw e;}
 }
 $("clientId").value=localStorage.getItem("pdfNarratorWebClientId")||"";
@@ -145,9 +149,39 @@ $("uploadButton").addEventListener("click",async()=>{
 $("refresh").addEventListener("click",reload);
 $("bookmark").addEventListener("click",()=>saveProgress().then(()=>{status("Posición guardada.");renderBooks();}).catch(e=>status(e.message)));
 $("audio").addEventListener("timeupdate",()=>{
- const a=$("audio");$("position").textContent=fmt(a.currentTime)+" / "+fmt(a.duration);
- if(S.book&&Date.now()-S.lastSave>20000&&a.currentTime>0&&S.token){S.lastSave=Date.now();saveProgress().catch(e=>status("No se pudo guardar: "+e.message));}
+ const a=$("audio");$("position").textContent=fmt(a.currentTime)+" / "+fmt(a.duration);if($("remaining"))$("remaining").textContent=Number.isFinite(a.duration)?"Restante: "+fmt((a.duration-a.currentTime)/a.playbackRate):"";
+ if(S.book&&!a.paused&&Date.now()-S.lastSave>20000&&a.currentTime>0&&S.token){S.lastSave=Date.now();saveProgress().catch(e=>status("No se pudo guardar: "+e.message));}
 });
 $("audio").addEventListener("pause",()=>{if(S.book&&S.token)saveProgress().catch(e=>status(e.message));});
 $("audio").addEventListener("ended",()=>{if(S.book&&S.token)saveProgress().then(renderBooks).catch(e=>status(e.message));});
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="hidden"&&S.book&&S.token)saveProgress().catch(()=>{});});
+
+function bind(id,event,fn){$(id)?.addEventListener(event,fn);}
+bind("searchBooks","input",()=>renderBooks());
+bind("sortBooks","change",()=>renderBooks());
+bind("continueLast","click",()=>{const f=S.files.filter(f=>AUDIO_EXT.test(f.name)||MIME_AUDIO.test(f.mimeType||"")).filter(f=>S.progress.items[f.id]).sort((a,b)=>String(S.progress.items[b.id].updated_at).localeCompare(String(S.progress.items[a.id].updated_at)))[0];if(f)playFile(f).catch(e=>status(e.message));else status("Todavía no hay una escucha guardada.");});
+bind("back30","click",()=>{$("audio").currentTime=Math.max(0,$("audio").currentTime-30);});
+bind("forward30","click",()=>{const a=$("audio");if(Number.isFinite(a.duration))a.currentTime=Math.min(a.duration,a.currentTime+30);});
+bind("togglePlay","click",()=>{const a=$("audio");if(a.paused)a.play().catch(e=>status(e.message));else a.pause();});
+bind("playSpeed","change",()=>{$("audio").playbackRate=Number($("playSpeed").value);});
+let sleepTimeout;
+bind("sleepTimer","change",()=>{clearTimeout(sleepTimeout);const m=Number($("sleepTimer").value);if(m)sleepTimeout=setTimeout(()=>{$("audio").pause();$("sleepTimer").value="0";status("Temporizador finalizado.");},m*60000);});
+let readerSize=17;
+bind("fontDown","click",()=>{$("reader").style.fontSize=(readerSize=Math.max(12,readerSize-2))+"px";});
+bind("fontUp","click",()=>{$("reader").style.fontSize=(readerSize=Math.min(32,readerSize+2))+"px";});
+function readerName(file){return "narrator-text-"+file.id+".txt";}
+async function loadReader(file){
+ const reader=$("reader");reader.textContent="Todavía no hay texto asociado.";
+ const match=S.files.find(f=>f.name===readerName(file));
+ if(match)try{const t=await(await getBlob(match.id)).text();if(S.book?.id===file.id)reader.textContent=t;}catch(e){if(S.book?.id===file.id)reader.textContent="No se pudo cargar el texto.";}
+}
+bind("attachText","click",async()=>{
+ const file=$("textFile").files[0],book=S.book;if(!file||!book||!S.token){status("Selecciona un archivo TXT y un audiolibro.");return;}
+ if(file.size>5*1024*1024){status("Selecciona un texto inferior a 5 MB.");return;}
+ try{
+ const name=readerName(book),existing=S.files.find(f=>f.name===name),blob=new Blob([await file.text()],{type:"text/plain"});
+ if(existing){await api("/upload/drive/v3/files/"+encodeURIComponent(existing.id)+"?uploadType=media",{method:"PATCH",headers:{"Content-Type":"text/plain"},body:blob});}
+ else{const form=new FormData();form.append("metadata",new Blob([JSON.stringify({name,mimeType:"text/plain"})],{type:"application/json"}));form.append("file",blob,name);await api("/upload/drive/v3/files?uploadType=multipart&fields=id,name",{method:"POST",body:form});}
+ S.files=await listFiles();if(S.book?.id===book.id)await loadReader(book);status("Texto guardado en Google Drive.");
+ }catch(e){status("Error al guardar texto: "+e.message);}
+});
