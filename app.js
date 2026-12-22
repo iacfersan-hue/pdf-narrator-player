@@ -104,12 +104,8 @@ async function renderBooks(){
   const track=document.createElement("div");track.className="progress-track";const fill=document.createElement("span");fill.style.width=pct+"%";track.append(fill);div.append(track);
   div.appendChild(btn);
   const versions=cloudVersions(f);
-  if(versions.length>1){
-   const select=document.createElement("select");select.setAttribute("aria-label","Versión del audiolibro");
-   versions.forEach((v,i)=>{const opt=document.createElement("option");opt.value=v.id;opt.textContent="Versión "+(i+1)+(v.size?" · "+Math.round(Number(v.size)/1048576)+" MB":"")+(S.progress.items[v.id]?" · "+fmt(S.progress.items[v.id].seconds):"");select.append(opt);});
-   select.value=f.id;select.onchange=()=>{const v=versions.find(x=>x.id===select.value);if(v)playFile(v).catch(e=>status(e.message));};div.append(select);
-  }
-  const coverBtn=document.createElement("button");coverBtn.textContent="Cambiar carátula";coverBtn.className="cover-edit";coverBtn.onclick=()=>chooseCloudCover(f);div.append(coverBtn);const searchBtn=document.createElement("button");searchBtn.className="cover-edit";searchBtn.textContent="Buscar portada";searchBtn.onclick=()=>findOnlineCover(f);div.append(searchBtn);target.appendChild(div);
+  if(versions.length>1){const info=document.createElement("small");info.className="muted";info.textContent=versions.length+" copias idénticas · una sola ficha";div.append(info);}
+  const coverBtn=document.createElement("button");coverBtn.textContent="Cambiar carátula";coverBtn.className="cover-edit";coverBtn.onclick=()=>chooseCloudCover(f);div.append(coverBtn);const searchBtn=document.createElement("button");searchBtn.className="cover-edit";searchBtn.textContent="Buscar portada";searchBtn.onclick=()=>findOnlineCover(f);div.append(searchBtn);const del=document.createElement("button");del.className="cover-edit";del.textContent="Enviar audio a papelera";del.onclick=()=>trashAudioGroup(f);div.append(del);target.appendChild(div);
  }
 }
 async function playFile(file){
@@ -202,14 +198,15 @@ function cloudTitle(f){
  const raw=f.name==="7.m4b"?"Doce pilares":f.name.replace(/\.(m4b|mp3|m4a|wav|ogg|aac)$/i,"").replace(/\s*\(z-lib\.org\)/gi,"").trim();
  return /el arte de tener la raz[oó]n.*schopenhauer/i.test(raw)?"El arte de tener razón":raw;
 }
-function cloudKey(f){return cloudTitle(f).normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();}
+function cloudKey(f){return f.md5Checksum&&f.size?"md5:"+f.md5Checksum.toLowerCase()+":"+f.size:"id:"+f.id;}
 function cloudVersions(f){return S.files.filter(x=>(MIME_AUDIO.test(x.mimeType||"")||AUDIO_EXT.test(x.name||""))&&cloudKey(x)===cloudKey(f));}
 function cloudUniqueAudio(){
  const groups=new Map();
  for(const f of S.files.filter(f=>MIME_AUDIO.test(f.mimeType||"")||AUDIO_EXT.test(f.name||""))){
- const key=cloudKey(f)||f.id,old=groups.get(key);
+ const key=cloudKey(f),old=groups.get(key);
  const score=x=>String(S.progress?.items?.[x.id]?.updated_at||"");
- if(!old||score(f)>score(old))groups.set(key,f);
+ const cover=x=>S.files.some(y=>y.name===coverName(x));
+ if(!old||score(f)>score(old)||(score(f)===score(old)&&cover(f)&&!cover(old)))groups.set(key,f);
  }
  return [...groups.values()];
 }
@@ -314,3 +311,13 @@ async function linkDriveFiles(){
 }
 $("pickerKey").value=localStorage.getItem("narratorPickerKey")||"";
 $("linkDrive").onclick=linkDriveFiles;
+
+async function trashAudioGroup(f){
+ const copies=cloudVersions(f);
+ if(!confirm("Enviar a la papelera de Google Drive "+copies.length+" archivo(s) de audio de «"+cloudTitle(f)+"»? Los documentos originales, carátulas y progreso se conservarán. Windows podría volver a publicar el audio si sincronizas con la versión anterior."))return;
+ try{
+ if(S.book&&copies.some(x=>x.id===S.book.id)){ $("audio").pause();await saveProgress();S.book=null;$("audio").removeAttribute("src");$("audio").load();cleanupUrls();$("playPanel").classList.add("hidden");}
+ for(const x of copies)await api("/drive/v3/files/"+encodeURIComponent(x.id),{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({trashed:true})});
+ await reload();status("Audio enviado a la papelera. Documentos y progreso conservados.");
+ }catch(e){await reload();status("Eliminación incompleta: "+e.message);}
+}
