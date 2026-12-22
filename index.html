@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#111827">
+  <title>PDF Narrator Player</title>
+  <link rel="manifest" href="./manifest.webmanifest">
+  <style>
+    :root{font-family:system-ui,-apple-system,Segoe UI,sans-serif;color-scheme:dark;background:#0b1020;color:#f2f5fc}
+    body{max-width:900px;margin:0 auto;padding:24px 16px 70px}
+    h1{font-size:clamp(24px,5vw,36px);margin-bottom:4px}p{line-height:1.55}
+    button,input{font:inherit}button{border:1px solid #53637e;border-radius:12px;background:#1f3154;color:white;padding:11px 15px;cursor:pointer}
+    button:disabled{opacity:.5;cursor:default}input{background:#121e32;color:white;border:1px solid #52627c;border-radius:10px;padding:12px;max-width:100%;box-sizing:border-box}
+    .card{background:#131e32;border:1px solid #30405b;border-radius:16px;padding:18px;margin:18px 0}
+    .row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.muted{color:#b4c1d5}
+    .cover{width:72px;height:100px;object-fit:cover;background:#243550;border-radius:6px}
+    .book{display:flex;gap:14px;align-items:center;border-top:1px solid #384863;padding:15px 0}
+    .book:first-child{border-top:0}.grow{flex:1;min-width:0}.title{font-weight:700;overflow-wrap:anywhere}
+    audio{width:100%;margin-top:10px}#status{white-space:pre-wrap;overflow-wrap:anywhere}
+    #reader{max-height:350px;overflow:auto;line-height:1.8;white-space:pre-wrap;padding:18px;background:#0c162a;border-radius:12px}
+    .small{font-size:.87rem}.hidden{display:none!important}
+  </style>
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
+</head>
+<body>
+  <header><h1>PDF Narrator Player</h1><p class="muted">Tu biblioteca privada en Google Drive. Escucha y continúa en cualquier dispositivo.</p></header>
+  <div class="card">
+    <label for="clientId">ID de cliente OAuth WEB de Google</label>
+    <div class="row"><input id="clientId" class="grow" autocomplete="off" placeholder="000000000000-...apps.googleusercontent.com" aria-label="ID de cliente OAuth web"><button id="connect">Conectar con Google</button><button id="disconnect" disabled>Salir</button></div>
+    <p class="muted small">Introduce únicamente el ID público de un cliente OAuth de tipo «Aplicación web». Nunca introduzcas aquí una clave API, archivo JSON o secreto de cliente. El ID queda guardado solo en este navegador.</p>
+    <div id="status" role="status">Conecta tu Google Drive para comenzar.</div>
+  </div>
+  <div id="libraryPanel" class="card hidden"><div class="row"><h2 class="grow">Audiolibros</h2><button id="refresh">Actualizar</button></div><p class="muted small">Se muestran los audiolibros que PDF Narrator Player haya creado o a los que Google haya concedido acceso con el permiso drive.file. La importación automática desde Windows llegará en la siguiente fase.</p><div id="books"></div></div>
+  <div id="playPanel" class="card hidden"><h2 id="nowTitle">Reproducción</h2><p id="nowAuthor" class="muted"></p><audio id="audio" controls preload="metadata"></audio><div class="row" style="margin-top:10px"><span id="position" class="muted">00:00 / 00:00</span><button id="bookmark">Guardar posición</button></div><p class="muted small">La posición se guarda en Google Drive al pausar y periódicamente durante la reproducción. Si escuchas simultáneamente en dos dispositivos, prevalecerá la última posición guardada.</p><h3>Texto</h3><div id="reader" class="muted">Todavía no hay texto asociado a este archivo.</div></div>
+  <script src="./app.js"></script>
+</body>
+</html>
