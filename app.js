@@ -102,7 +102,14 @@ async function renderBooks(){
   const art=document.createElement("div");art.className="book-art";art.textContent=cloudTitle(f);div.prepend(art);loadCloudCover(f,art);
   const pct=progress?.duration>0?Math.max(0,Math.min(100,100*progress.seconds/progress.duration)):0;
   const track=document.createElement("div");track.className="progress-track";const fill=document.createElement("span");fill.style.width=pct+"%";track.append(fill);div.append(track);
-  div.appendChild(btn);const coverBtn=document.createElement("button");coverBtn.textContent="Cambiar carátula";coverBtn.className="cover-edit";coverBtn.onclick=()=>chooseCloudCover(f);div.append(coverBtn);target.appendChild(div);
+  div.appendChild(btn);
+  const versions=cloudVersions(f);
+  if(versions.length>1){
+   const select=document.createElement("select");select.setAttribute("aria-label","Versión del audiolibro");
+   versions.forEach((v,i)=>{const opt=document.createElement("option");opt.value=v.id;opt.textContent="Versión "+(i+1)+(v.size?" · "+Math.round(Number(v.size)/1048576)+" MB":"")+(S.progress.items[v.id]?" · "+fmt(S.progress.items[v.id].seconds):"");select.append(opt);});
+   select.value=f.id;select.onchange=()=>{const v=versions.find(x=>x.id===select.value);if(v)playFile(v).catch(e=>status(e.message));};div.append(select);
+  }
+  const coverBtn=document.createElement("button");coverBtn.textContent="Cambiar carátula";coverBtn.className="cover-edit";coverBtn.onclick=()=>chooseCloudCover(f);div.append(coverBtn);target.appendChild(div);
  }
 }
 async function playFile(file){
@@ -115,7 +122,7 @@ async function playFile(file){
   const b=await getBlob(file.id);
   const url=URL.createObjectURL(b);S.objectUrl=url;S.book=file;
   audio.src=url;S.switching=false;
-  $("nowTitle").textContent=cloudTitle(file);if($("nowArt")){$("nowArt").textContent=cloudTitle(file);loadCloudCover(file,$("nowArt"));}$("nowAuthor").textContent="";
+  $("nowTitle").textContent=cloudTitle(file);if($("nowArt")){$("nowArt").textContent=cloudTitle(file);loadCloudCover(file,$("nowArt"));}$("nowAuthor").textContent=/schopenhauer/i.test(file.name)?"Arthur Schopenhauer":"";
   $("playPanel").classList.remove("hidden");if($("navPlayer"))showCloudSection("player");
   const saved=S.progress.items[file.id]?.seconds||0;
   audio.onloadedmetadata=()=>{if(saved>0&&saved<audio.duration-2)audio.currentTime=saved;};
@@ -191,14 +198,18 @@ bind("attachText","click",async()=>{
  }catch(e){status("Error al guardar texto: "+e.message);}
 });
 
-function cloudTitle(f){return f.name==="7.m4b"?"Doce pilares":f.name.replace(/\.(m4b|mp3|m4a|wav|ogg|aac)$/i,"").replace(/\s*\(z-lib\.org\)/gi,"");}
+function cloudTitle(f){
+ const raw=f.name==="7.m4b"?"Doce pilares":f.name.replace(/\.(m4b|mp3|m4a|wav|ogg|aac)$/i,"").replace(/\s*\(z-lib\.org\)/gi,"").trim();
+ return /el arte de tener la raz[oó]n.*schopenhauer/i.test(raw)?"El arte de tener razón":raw;
+}
+function cloudKey(f){return cloudTitle(f).normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();}
+function cloudVersions(f){return S.files.filter(x=>(MIME_AUDIO.test(x.mimeType||"")||AUDIO_EXT.test(x.name||""))&&cloudKey(x)===cloudKey(f));}
 function cloudUniqueAudio(){
  const groups=new Map();
  for(const f of S.files.filter(f=>MIME_AUDIO.test(f.mimeType||"")||AUDIO_EXT.test(f.name||""))){
-  const key=f.md5Checksum&&f.size?"hash:"+f.md5Checksum+":"+f.size:"id:"+f.id;
-  const old=groups.get(key);
-  const score=x=>S.progress?.items?.[x.id];
-  if(!old|| (score(f)&&(!score(old)||String(score(f).updated_at||"")>String(score(old).updated_at||""))))groups.set(key,f);
+ const key=cloudKey(f)||f.id,old=groups.get(key);
+ const score=x=>String(S.progress?.items?.[x.id]?.updated_at||"");
+ if(!old||score(f)>score(old))groups.set(key,f);
  }
  return [...groups.values()];
 }
@@ -225,7 +236,7 @@ bind("navAccount","click",()=>showCloudSection("account"));
 
 function coverName(f){return "narrator-cover-"+f.id;}
 async function loadCloudCover(f,el){
- const match=S.files.find(x=>x.name===coverName(f)&&/^image\//.test(x.mimeType||""));
+ const match=[f,...cloudVersions(f)].map(v=>S.files.find(x=>x.name===coverName(v)&&/^image\//.test(x.mimeType||""))).find(Boolean);
  if(!match)return;
  try{const blob=await getBlob(match.id);if(!el.isConnected||!S.token)return;const url=URL.createObjectURL(blob);const img=document.createElement("img");img.alt="Carátula de "+cloudTitle(f);img.onload=img.onerror=()=>URL.revokeObjectURL(url);img.src=url;el.replaceChildren(img);}catch(e){status("No se pudo cargar una carátula: "+e.message);}
 }
