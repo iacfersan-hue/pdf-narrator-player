@@ -109,7 +109,7 @@ async function renderBooks(){
    versions.forEach((v,i)=>{const opt=document.createElement("option");opt.value=v.id;opt.textContent="Versión "+(i+1)+(v.size?" · "+Math.round(Number(v.size)/1048576)+" MB":"")+(S.progress.items[v.id]?" · "+fmt(S.progress.items[v.id].seconds):"");select.append(opt);});
    select.value=f.id;select.onchange=()=>{const v=versions.find(x=>x.id===select.value);if(v)playFile(v).catch(e=>status(e.message));};div.append(select);
   }
-  const coverBtn=document.createElement("button");coverBtn.textContent="Cambiar carátula";coverBtn.className="cover-edit";coverBtn.onclick=()=>chooseCloudCover(f);div.append(coverBtn);target.appendChild(div);
+  const coverBtn=document.createElement("button");coverBtn.textContent="Cambiar carátula";coverBtn.className="cover-edit";coverBtn.onclick=()=>chooseCloudCover(f);div.append(coverBtn);const searchBtn=document.createElement("button");searchBtn.className="cover-edit";searchBtn.textContent="Buscar portada";searchBtn.onclick=()=>findOnlineCover(f);div.append(searchBtn);target.appendChild(div);
  }
 }
 async function playFile(file){
@@ -253,3 +253,42 @@ function chooseCloudCover(f){
  }catch(e){status("Error al guardar carátula: "+e.message);}
  };input.click();
 }
+
+function hasCloudCover(f){return [f,...cloudVersions(f)].some(v=>S.files.some(x=>x.name===coverName(v)&&/^image\//.test(x.mimeType||"")));}
+async function findOnlineCover(f){
+ const dlg=$("coverSearch"),results=$("coverResults"),query=$("coverQuery"),note=$("coverNote");
+ query.value=cloudTitle(f)+( /schopenhauer/i.test(f.name)?" Arthur Schopenhauer":"");
+ results.replaceChildren();note.textContent="Busca por título y autor. Se enviará esta consulta a Google Books y Open Library.";
+ if(!dlg.open)dlg.showModal();
+ $("coverRun").onclick=async()=>{
+ const q=query.value.trim();if(!q)return;
+ results.replaceChildren();note.textContent="Buscando…";
+ const run=$("coverRun");run.disabled=true;
+ try{
+ const jobs=await Promise.allSettled([
+ fetch("https://www.googleapis.com/books/v1/volumes?maxResults=12&langRestrict=es&q="+encodeURIComponent(q)).then(r=>{if(!r.ok)throw Error("Google Books "+r.status);return r.json();}).then(j=>(j.items||[]).filter(v=>v.volumeInfo?.imageLinks?.thumbnail).map(v=>({title:v.volumeInfo.title,author:(v.volumeInfo.authors||[]).join(", "),url:v.volumeInfo.imageLinks.thumbnail.replace(/^http:/,"https:"),source:"Google Books"}))),
+ fetch("https://openlibrary.org/search.json?limit=12&fields=title,author_name,cover_i,language&q="+encodeURIComponent(q)).then(r=>{if(!r.ok)throw Error("Open Library "+r.status);return r.json();}).then(j=>(j.docs||[]).filter(v=>v.cover_i).map(v=>({title:v.title,author:(v.author_name||[]).join(", "),url:"https://covers.openlibrary.org/b/id/"+v.cover_i+"-M.jpg?default=false",source:"Open Library"})))
+ ]);
+ const items=jobs.flatMap(j=>j.status==="fulfilled"?j.value:[]);
+ note.textContent=items.length?"Selecciona la edición correcta.":"No se encontraron portadas o los servicios no respondieron. Prueba otro título o usa Cambiar carátula.";
+ for(const item of items){
+ const tile=document.createElement("div");tile.className="cover-result";
+ const img=document.createElement("img");img.src=item.url;img.alt=item.title;img.loading="lazy";img.referrerPolicy="no-referrer";
+ const label=document.createElement("p");label.textContent=item.title+" — "+item.author+" ("+item.source+")";
+ const btn=document.createElement("button");btn.textContent="Usar portada";btn.onclick=async()=>{
+ btn.disabled=true;note.textContent="Guardando portada…";
+ try{
+ const r=await fetch(item.url,{referrerPolicy:"no-referrer"});if(!r.ok)throw Error("No se pudo descargar la imagen");
+ const blob=await r.blob();if(!["image/jpeg","image/png","image/webp"].includes(blob.type)||blob.size>5*1024*1024)throw Error("Formato de imagen no admitido");
+ const name=coverName(f),existing=S.files.find(x=>x.name===name);
+ if(existing)await api("/upload/drive/v3/files/"+encodeURIComponent(existing.id)+"?uploadType=media",{method:"PATCH",headers:{"Content-Type":blob.type},body:blob});
+ else{const form=new FormData();form.append("metadata",new Blob([JSON.stringify({name,mimeType:blob.type})],{type:"application/json"}));form.append("file",blob,"cover");await api("/upload/drive/v3/files?uploadType=multipart&fields=id,name",{method:"POST",body:form});}
+ S.files=await listFiles();await renderBooks();if(S.book&&cloudKey(S.book)===cloudKey(f))loadCloudCover(S.book,$("nowArt"));dlg.close();status("Portada guardada en Google Drive.");
+ }catch(e){note.textContent="No se pudo guardar: "+e.message+". Puedes guardar la imagen manualmente y usar Cambiar carátula.";btn.disabled=false;}
+ };tile.append(img,label,btn);results.append(tile);
+ }
+ }finally{run.disabled=false;}
+ };
+}
+$("coverClose").onclick=()=>$("coverSearch").close();
+$("completeLibrary").onclick=()=>{const f=cloudUniqueAudio().find(x=>!hasCloudCover(x));if(f)findOnlineCover(f);else status("Todos los audiolibros tienen carátula.");};
