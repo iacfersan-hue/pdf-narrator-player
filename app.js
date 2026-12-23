@@ -132,7 +132,7 @@ async function renderBooks(){
   div.appendChild(btn);
   const versions=cloudVersions(f);
   if(versions.length>1){const info=document.createElement("small");info.className="muted";info.textContent="Copias idénticas agrupadas automáticamente";div.append(info);const merge=document.createElement("button");merge.className="cover-edit";merge.textContent="Ver copias";merge.onclick=async()=>{const locations=await Promise.all(versions.map(async x=>x.name+" — "+await describeDriveLocation(x)));alert("Copia principal: "+f.name+"\n\n"+locations.join("\n")+"\n\nNo se ha eliminado ningún archivo.");};div.append(merge);}
-  const coverBtn=document.createElement("button");coverBtn.textContent="Cambiar carátula";coverBtn.className="cover-edit";coverBtn.onclick=()=>chooseCloudCover(f);div.append(coverBtn);const searchBtn=document.createElement("button");searchBtn.className="cover-edit";searchBtn.textContent="Buscar portada";searchBtn.onclick=()=>findOnlineCover(f);div.append(searchBtn);const del=document.createElement("button");del.className="cover-edit";del.textContent="Enviar audio a papelera";del.onclick=()=>status("Eliminación física desactivada durante la migración.");target.appendChild(div);
+  const coverBtn=document.createElement("button");coverBtn.textContent="Cambiar carátula";coverBtn.className="cover-edit";coverBtn.onclick=()=>chooseCloudCover(f);div.append(coverBtn);const searchBtn=document.createElement("button");searchBtn.className="cover-edit";searchBtn.textContent="Buscar portada";searchBtn.onclick=()=>findOnlineCover(f);div.append(searchBtn);const del=document.createElement("button");del.className="cover-edit";del.textContent="Enviar audio a papelera";del.onclick=()=>status("Eliminación física desactivada durante la migración.");const menu=document.createElement("details");menu.className="book-menu";const summary=document.createElement("summary");summary.textContent="⋯";summary.setAttribute("aria-label","Opciones de "+cloudTitle(f));menu.append(summary);for(const item of [...div.querySelectorAll(".cover-edit")])menu.append(item);for(const item of [...div.querySelectorAll("small")])menu.append(item);div.append(menu);target.appendChild(div);
  }
 }
 async function playFile(file){
@@ -401,3 +401,15 @@ async function describeDriveLocation(file){
  }catch{}
  return "Ubicación no autorizada"+(names.length?" / "+names.join(" / "):"")+" · ID "+file.id.slice(-8);
 }
+
+(function miniPlayer(){
+ const audio=$("audio"), mini=document.createElement("div");mini.id="miniPlayer";mini.hidden=true;
+ const name=document.createElement("button");name.className="mini-name";name.onclick=()=>showCloudSection("player");
+ const back=document.createElement("button");back.textContent="−15 s";back.onclick=()=>{audio.currentTime=Math.max(0,audio.currentTime-15);};
+ const toggle=document.createElement("button");toggle.onclick=()=>{if(audio.paused)audio.play().catch(e=>status(e.message));else audio.pause();};
+ const next=document.createElement("button");next.textContent="+30 s";next.onclick=()=>{if(Number.isFinite(audio.duration))audio.currentTime=Math.min(audio.duration,audio.currentTime+30);};
+ mini.append(name,back,toggle,next);document.body.append(mini);
+ function update(){mini.hidden=!S.book||!S.token;if(mini.hidden)return;name.textContent=cloudTitle(S.book)+" · "+fmt(audio.currentTime);toggle.textContent=audio.paused?"Reproducir":"Pausa";}
+ for(const event of ["loadedmetadata","play","pause","timeupdate","emptied"])audio.addEventListener(event,update);
+ $("disconnect").addEventListener("click",()=>{mini.hidden=true;});
+})();
