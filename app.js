@@ -70,9 +70,11 @@ function connect(){
  }});
  S.tokenClient.requestAccessToken({prompt:""});
 }
+let refreshing=false;
 async function reload(){
- try{status("Consultando Google Drive…");S.files=await listFiles();await loadProgress();await renderBooks();$("libraryPanel").classList.remove("hidden");if($("accountDetails"))$("accountDetails").open=false;status("Conectado. Archivos visibles: "+S.files.length);}
- catch(e){status(String(e.message||e));}
+ if(refreshing)return;refreshing=true;
+ try{status("Consultando Google Drive…");S.files=await listFiles();await loadProgress();mergePending();await renderBooks();$("libraryPanel").classList.remove("hidden");if($("accountDetails"))$("accountDetails").open=false;status("Conectado. Archivos visibles: "+S.files.length);}
+ catch(e){status(String(e.message||e));}finally{refreshing=false;}
 }
 async function loadProgress(){
  let file=S.files.find(f=>f.name===PROGRESS_NAME);
@@ -80,11 +82,13 @@ async function loadProgress(){
  try{const b=await getBlob(file.id);const v=JSON.parse(await b.text());S.progress=v&&v.items?v:{version:1,items:{}};S.progressId=file.id;}catch(e){S.progress={version:1,items:{}};S.progressId=null;status("No se pudo leer el progreso: "+e.message);}
 }
 function saveProgress(){
- if(!S.book||!S.token||S.switching)return Promise.resolve();
+ if(!S.book||S.switching)return Promise.resolve();
  const a=$("audio"),pos=a.currentTime,book=S.book;
  if(!Number.isFinite(pos))return Promise.resolve();
  const rec={seconds:pos,updated_at:new Date().toISOString(),duration:Number.isFinite(a.duration)?a.duration:0,title:book.name};
  S.progress.items[book.id]=rec;
+ try{localStorage.setItem("narratorPending:"+book.id,JSON.stringify(rec));}catch{}
+ if(!S.token||!navigator.onLine)return Promise.resolve();
  S.writeQueue=S.writeQueue.catch(()=>{}).then(async()=>{
   // Merge remote state before writing to preserve progress made by another device.
   if(S.progressId){
@@ -108,6 +112,7 @@ function saveProgress(){
    S.progressId=created.id;
   }
   S.lastSave=Date.now();
+ try{const p=JSON.parse(localStorage.getItem("narratorPending:"+book.id)||"null");if(p?.updated_at===rec.updated_at)localStorage.removeItem("narratorPending:"+book.id);}catch{}
  });
  return S.writeQueue;
 }
@@ -132,7 +137,7 @@ async function renderBooks(){
   div.appendChild(btn);
   const versions=cloudVersions(f);
   if(versions.length>1){const info=document.createElement("small");info.className="muted";info.textContent="Copias idénticas agrupadas automáticamente";div.append(info);const merge=document.createElement("button");merge.className="cover-edit";merge.textContent="Ver copias";merge.onclick=async()=>{const locations=await Promise.all(versions.map(async x=>x.name+" — "+await describeDriveLocation(x)));alert("Copia principal: "+f.name+"\n\n"+locations.join("\n")+"\n\nNo se ha eliminado ningún archivo.");};div.append(merge);}
-  const coverBtn=document.createElement("button");coverBtn.textContent="Cambiar carátula";coverBtn.className="cover-edit";coverBtn.onclick=()=>chooseCloudCover(f);div.append(coverBtn);const searchBtn=document.createElement("button");searchBtn.className="cover-edit";searchBtn.textContent="Buscar portada";searchBtn.onclick=()=>findOnlineCover(f);div.append(searchBtn);const del=document.createElement("button");del.className="cover-edit";del.textContent="Enviar audio a papelera";del.onclick=()=>status("Eliminación física desactivada durante la migración.");const menu=document.createElement("details");menu.className="book-menu";const summary=document.createElement("summary");summary.textContent="⋯";summary.setAttribute("aria-label","Opciones de "+cloudTitle(f));menu.append(summary);for(const item of [...div.querySelectorAll(".cover-edit")])menu.append(item);for(const item of [...div.querySelectorAll("small")])menu.append(item);div.append(menu);target.appendChild(div);
+  const coverBtn=document.createElement("button");coverBtn.textContent="Cambiar carátula";coverBtn.className="cover-edit";coverBtn.onclick=()=>chooseCloudCover(f);div.append(coverBtn);const searchBtn=document.createElement("button");searchBtn.className="cover-edit";searchBtn.textContent="Buscar portada";searchBtn.onclick=()=>findOnlineCover(f);div.append(searchBtn);const del=document.createElement("button");del.className="cover-edit";del.textContent="Enviar audio a papelera";del.onclick=()=>status("Eliminación física desactivada durante la migración.");const menu=document.createElement("details");menu.className="book-menu";const summary=document.createElement("summary");summary.textContent="⋯";summary.setAttribute("aria-label","Opciones de "+cloudTitle(f));menu.append(summary);for(const item of [...div.querySelectorAll(".cover-edit")])menu.append(item);for(const item of [...div.querySelectorAll("small")])menu.append(item);div.append(menu);target.appendChild(div);addDownload(f,menu);
  }
 }
 async function playFile(file){
@@ -142,7 +147,7 @@ async function playFile(file){
   const audio=$("audio");audio.pause();audio.removeAttribute("src");
   cleanupUrls();
   status("Preparando "+file.name+"…");
-  const b=await getBlob(file.id);
+  const b=(await localAudio(file.id))?.blob||await getBlob(file.id);
   const url=URL.createObjectURL(b);S.objectUrl=url;S.book=file;
   audio.src=url;S.switching=false;
   $("nowTitle").textContent=cloudTitle(file);if($("nowArt")){$("nowArt").textContent=cloudTitle(file);loadCloudCover(file,$("nowArt"));}$("nowAuthor").textContent=/schopenhauer/i.test(file.name)?"Arthur Schopenhauer":"";
@@ -185,11 +190,11 @@ $("refresh").addEventListener("click",reload);
 $("bookmark").addEventListener("click",()=>saveProgress().then(()=>{status("Posición guardada.");renderBooks();}).catch(e=>status(e.message)));
 $("audio").addEventListener("timeupdate",()=>{
  const a=$("audio");$("position").textContent=fmt(a.currentTime)+" / "+fmt(a.duration);if($("remaining"))$("remaining").textContent=Number.isFinite(a.duration)?"Restante: "+fmt((a.duration-a.currentTime)/a.playbackRate):"";
- if(S.book&&!a.paused&&Date.now()-S.lastSave>20000&&a.currentTime>0&&S.token){S.lastSave=Date.now();saveProgress().catch(e=>status("No se pudo guardar: "+e.message));}
+ if(S.book&&!a.paused&&Date.now()-S.lastSave>20000&&a.currentTime>0){S.lastSave=Date.now();saveProgress().catch(e=>status("No se pudo guardar: "+e.message));}
 });
-$("audio").addEventListener("pause",()=>{if(S.book&&S.token)saveProgress().catch(e=>status(e.message));});
-$("audio").addEventListener("ended",()=>{if(S.book&&S.token)saveProgress().then(renderBooks).catch(e=>status(e.message));});
-document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="hidden"&&S.book&&S.token)saveProgress().catch(()=>{});});
+$("audio").addEventListener("pause",()=>{if(S.book)saveProgress().catch(e=>status(e.message));});
+$("audio").addEventListener("ended",()=>{if(S.book)saveProgress().then(renderBooks).catch(e=>status(e.message));});
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="hidden"&&S.book)saveProgress().catch(()=>{});});
 
 function bind(id,event,fn){$(id)?.addEventListener(event,fn);}
 bind("searchBooks","input",()=>renderBooks());
@@ -409,7 +414,18 @@ async function describeDriveLocation(file){
  const toggle=document.createElement("button");toggle.onclick=()=>{if(audio.paused)audio.play().catch(e=>status(e.message));else audio.pause();};
  const next=document.createElement("button");next.textContent="+30 s";next.onclick=()=>{if(Number.isFinite(audio.duration))audio.currentTime=Math.min(audio.duration,audio.currentTime+30);};
  mini.append(name,back,toggle,next);document.body.append(mini);
- function update(){mini.hidden=!S.book||!S.token;if(mini.hidden)return;name.textContent=cloudTitle(S.book)+" · "+fmt(audio.currentTime);toggle.textContent=audio.paused?"Reproducir":"Pausa";}
+ function update(){mini.hidden=!S.book;if(mini.hidden)return;name.textContent=cloudTitle(S.book)+" · "+fmt(audio.currentTime);toggle.textContent=audio.paused?"Reproducir":"Pausa";}
  for(const event of ["loadedmetadata","play","pause","timeupdate","emptied"])audio.addEventListener(event,update);
  $("disconnect").addEventListener("click",()=>{mini.hidden=true;});
 })();
+
+function localDB(){return new Promise((ok,no)=>{const q=indexedDB.open("NarratorDownloads",1);q.onupgradeneeded=()=>q.result.createObjectStore("audio",{keyPath:"id"});q.onsuccess=()=>ok(q.result);q.onerror=()=>no(q.error);});}
+async function localOp(mode,fn){const db=await localDB();return new Promise((ok,no)=>{const tx=db.transaction("audio",mode),q=fn(tx.objectStore("audio"));tx.oncomplete=()=>{db.close();ok(q.result);};tx.onabort=tx.onerror=()=>{db.close();no(tx.error);};});}
+async function localAudio(id){try{return await localOp("readonly",o=>o.get(id));}catch{return null;}}
+function mergePending(){S.progress??={version:1,items:{}};for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(!k?.startsWith("narratorPending:"))continue;try{const id=k.slice(16),p=JSON.parse(localStorage.getItem(k));if(!S.progress.items[id]||p.updated_at>S.progress.items[id].updated_at)S.progress.items[id]=p;}catch{}}}
+async function addDownload(f,menu){const b=document.createElement("button");b.className="cover-edit";menu.append(b);let cached=await localAudio(f.id);b.textContent=cached?"Quitar descarga":"Descargar para escuchar sin conexión";b.onclick=async()=>{b.disabled=true;try{if(cached){await localOp("readwrite",o=>o.delete(f.id));cached=null;}else{status("Descargando "+cloudTitle(f)+"…");const blob=await getBlob(f.id);cached={id:f.id,file:f,blob};await localOp("readwrite",o=>o.put(cached));}b.textContent=cached?"Quitar descarga":"Descargar para escuchar sin conexión";status(cached?"Descarga disponible en este dispositivo.":"Descarga eliminada. Google Drive intacto.");}catch(e){status(e.message);}finally{b.disabled=false;}};}
+async function openDownloads(){try{const rows=await localOp("readonly",o=>o.getAll());if(!rows.length){status("No hay descargas locales.");return;}if(!S.token){S.files=rows.map(x=>x.file);mergePending();$("libraryPanel").classList.remove("hidden");await renderBooks();status("Biblioteca local. "+rows.length+" descargas.");}else{status("Descargas: "+rows.length+" · "+(rows.reduce((n,x)=>n+x.blob.size,0)/1048576).toFixed(1)+" MB");}}catch(e){status(e.message);}}
+$("offlineBooks").onclick=openDownloads;
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"&&S.token&&navigator.onLine&&$("audio").paused&&!S.switching)reload();});
+if("mediaSession" in navigator){const a=$("audio");a.addEventListener("loadedmetadata",()=>{if(S.book&&"MediaMetadata" in window)navigator.mediaSession.metadata=new MediaMetadata({title:cloudTitle(S.book),album:"PDF Narrator"});});for(const [action,fn] of Object.entries({play:()=>a.play(),pause:()=>a.pause(),seekbackward:()=>a.currentTime=Math.max(0,a.currentTime-15),seekforward:()=>a.currentTime=Math.min(a.duration,a.currentTime+30),seekto:e=>a.currentTime=e.seekTime})){try{navigator.mediaSession.setActionHandler(action,fn);}catch{}}}
+if("serviceWorker" in navigator)navigator.serviceWorker.register("./offline-sw.js").catch(()=>{});
