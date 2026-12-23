@@ -104,7 +104,7 @@ async function renderBooks(){
   const track=document.createElement("div");track.className="progress-track";const fill=document.createElement("span");fill.style.width=pct+"%";track.append(fill);div.append(track);
   div.appendChild(btn);
   const versions=cloudVersions(f);
-  if(versions.length>1){const info=document.createElement("small");info.className="muted";info.textContent=versions.length+" copias idénticas · una sola ficha";div.append(info);}
+  if(versions.length>1){const info=document.createElement("small");info.className="muted";info.textContent=versions.length+" copias idénticas · una sola ficha";div.append(info);const merge=document.createElement("button");merge.className="cover-edit";merge.textContent="Unificar copias";merge.onclick=()=>mergeAudioCopies(f);div.append(merge);}
   const coverBtn=document.createElement("button");coverBtn.textContent="Cambiar carátula";coverBtn.className="cover-edit";coverBtn.onclick=()=>chooseCloudCover(f);div.append(coverBtn);const searchBtn=document.createElement("button");searchBtn.className="cover-edit";searchBtn.textContent="Buscar portada";searchBtn.onclick=()=>findOnlineCover(f);div.append(searchBtn);const del=document.createElement("button");del.className="cover-edit";del.textContent="Enviar audio a papelera";del.onclick=()=>trashAudioGroup(f);div.append(del);target.appendChild(div);
  }
 }
@@ -320,4 +320,38 @@ async function trashAudioGroup(f){
  for(const x of copies)await api("/drive/v3/files/"+encodeURIComponent(x.id),{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({trashed:true})});
  await reload();status("Audio enviado a la papelera. Documentos y progreso conservados.");
  }catch(e){await reload();status("Eliminación incompleta: "+e.message);}
+}
+
+async function mergeAudioCopies(f){
+ const copies=cloudVersions(f);
+ if(copies.length<2)return;
+ const dlg=document.createElement("dialog"), heading=document.createElement("h2");heading.textContent="Conservar una copia de "+cloudTitle(f);dlg.append(heading);
+ const note=document.createElement("p");note.textContent="Selecciona el archivo de la biblioteca principal. Se conservará el progreso más reciente y se enviarán las otras copias de audio a la papelera.";dlg.append(note);
+ for(const keep of copies){
+ const btn=document.createElement("button");btn.textContent="Conservar "+keep.name;btn.style.display="block";btn.style.margin="10px 0";dlg.append(btn);
+ btn.onclick=async()=>{
+ if(!confirm("Conservar "+keep.name+" y enviar las otras "+(copies.length-1)+" copias de audio a la papelera?"))return;
+ if(S.book&&copies.some(x=>x.id===S.book.id)){note.textContent="Cierra la reproducción recargando la página antes de unificar.";return;}
+ for(const b of dlg.querySelectorAll("button"))b.disabled=true;
+ try{
+ await S.writeQueue;
+ if(!S.progressId)throw Error("No se encontró el archivo de progreso; no se eliminará nada.");
+ const remote=JSON.parse(await (await getBlob(S.progressId)).text());
+ if(!remote.items)throw Error("Progreso no válido");
+ const latest=copies.map(x=>remote.items[x.id]).filter(Boolean).sort((a,b)=>String(b.updated_at).localeCompare(String(a.updated_at)))[0];
+ if(latest)remote.items[keep.id]={...latest,title:keep.name};
+ await api("/upload/drive/v3/files/"+encodeURIComponent(S.progressId)+"?uploadType=media",{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify(remote)});
+ for(const prefix of ["narrator-cover-","narrator-text-"]){
+ const target=prefix+keep.id+(prefix==="narrator-text-"?".txt":"");
+ if(S.files.some(x=>x.name===target))continue;
+ const source=copies.map(x=>S.files.find(y=>y.name===prefix+x.id+(prefix==="narrator-text-"?".txt":""))).find(Boolean);
+ if(source)await api("/drive/v3/files/"+encodeURIComponent(source.id)+"/copy",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:target})});
+ }
+ if(keep.name==="7.m4b"){/* Keep original filename because Windows book.json references it. */}
+ for(const x of copies.filter(x=>x.id!==keep.id))await api("/drive/v3/files/"+encodeURIComponent(x.id),{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({trashed:true})});
+ dlg.close();await reload();status("Copias unificadas. Progreso conservado; audio redundante en papelera.");
+ }catch(e){note.textContent="Operación incompleta: "+e.message;await reload();for(const b of dlg.querySelectorAll("button"))b.disabled=false;}
+ };
+ }
+ const cancel=document.createElement("button");cancel.textContent="Cancelar";cancel.onclick=()=>dlg.close();dlg.append(cancel);dlg.addEventListener("close",()=>dlg.remove());document.body.append(dlg);dlg.showModal();
 }
