@@ -148,14 +148,16 @@ async function playFile(file){
   cleanupUrls();
   status("Preparando "+file.name+"…");
   const cached=await localAudio(file.id);
-  if(!cached&&navigator.onLine)status("Descargando audio completo ("+((Number(file.size)||0)/1048576).toFixed(1)+" MB). Puedes guardarlo desde el menú para evitar esta espera.");
-  const b=cached?.blob||await getBlob(file.id);
-  const url=URL.createObjectURL(b);S.objectUrl=url;S.book=file;
-  audio.src=url;S.switching=false;
+  let url,streaming=false;
+  if(!cached&&S.token&&navigator.onLine){try{url=await streamURL(file);streaming=true;}catch{}}
+  if(!url){status(cached?"Abriendo descarga local…":"Descargando audio completo…");url=URL.createObjectURL(cached?.blob||await getBlob(file.id));S.objectUrl=url;}
+  S.book=file;S.switching=false;
   $("nowTitle").textContent=cloudTitle(file);if($("nowArt")){$("nowArt").textContent=cloudTitle(file);loadCloudCover(file,$("nowArt"));}$("nowAuthor").textContent=/schopenhauer/i.test(file.name)?"Arthur Schopenhauer":"";
   $("playPanel").classList.remove("hidden");if($("navPlayer"))showCloudSection("player");
   const saved=S.progress.items[file.id]?.seconds||0;
   audio.onloadedmetadata=()=>{if(saved>0&&saved<audio.duration-2)audio.currentTime=saved;};
+  audio.src=url;
+  if(streaming){audio.onerror=()=>{if(S.book?.id!==file.id)return;audio.onerror=null;status("Streaming no disponible. Usa Descargar o pulsa Reintentar.");};}else audio.onerror=null;
   if($("reader"))loadReader(file);
   try{await audio.play();status("Reproduciendo "+file.name);}catch(e){status("Audio preparado. Pulsa reproducir.");}
  }catch(e){S.switching=false;status("No se pudo iniciar: "+e.message);throw e;}
@@ -430,4 +432,6 @@ async function openDownloads(){try{const rows=await localOp("readonly",o=>o.getA
 $("offlineBooks").onclick=openDownloads;
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"&&S.token&&navigator.onLine&&$("audio").paused&&!S.switching)reload();});
 if("mediaSession" in navigator){const a=$("audio");a.addEventListener("loadedmetadata",()=>{if(S.book&&"MediaMetadata" in window)navigator.mediaSession.metadata=new MediaMetadata({title:cloudTitle(S.book),album:"PDF Narrator"});});for(const [action,fn] of Object.entries({play:()=>a.play(),pause:()=>a.pause(),seekbackward:()=>a.currentTime=Math.max(0,a.currentTime-15),seekforward:()=>a.currentTime=Math.min(a.duration,a.currentTime+30),seekto:e=>a.currentTime=e.seekTime})){try{navigator.mediaSession.setActionHandler(action,fn);}catch{}}}
+async function streamURL(file){const worker=navigator.serviceWorker?.controller;if(!worker)throw Error("Streaming aún no preparado");await new Promise((ok,no)=>{const ch=new MessageChannel(),timer=setTimeout(()=>{ch.port1.close();no(Error("Streaming timeout"));},1500);ch.port1.onmessage=()=>{clearTimeout(timer);ch.port1.close();ok();};worker.postMessage({type:"stream",id:file.id,token:S.token},[ch.port2]);});return "./stream-audio?id="+encodeURIComponent(file.id);}
+$("disconnect").addEventListener("click",()=>navigator.serviceWorker?.controller?.postMessage({type:"clear"}));
 if("serviceWorker" in navigator)navigator.serviceWorker.register("./offline-sw.js").catch(()=>{});
