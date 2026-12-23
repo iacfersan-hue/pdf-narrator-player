@@ -328,9 +328,10 @@ async function mergeAudioCopies(f){
  const dlg=document.createElement("dialog"), heading=document.createElement("h2");heading.textContent="Conservar una copia de "+cloudTitle(f);dlg.append(heading);
  const note=document.createElement("p");note.textContent="Selecciona el archivo de la biblioteca principal. Se conservará el progreso más reciente y se enviarán las otras copias de audio a la papelera.";dlg.append(note);
  for(const keep of copies){
- const btn=document.createElement("button");btn.textContent="Conservar "+keep.name;btn.style.display="block";btn.style.margin="10px 0";dlg.append(btn);
+ const btn=document.createElement("button");btn.textContent="Conservar "+keep.name+" · "+(keep.parents?.length?"Comprobando ubicación…":"Ubicación no disponible");
+ describeDriveLocation(keep).then(loc=>{btn.textContent="Conservar "+keep.name+" — "+loc;});btn.style.display="block";btn.style.margin="10px 0";dlg.append(btn);
  btn.onclick=async()=>{
- if(!confirm("Conservar "+keep.name+" y enviar las otras "+(copies.length-1)+" copias de audio a la papelera?"))return;
+ const loc=await describeDriveLocation(keep);if(!confirm("Conservar "+keep.name+" en "+loc+" y enviar las otras "+(copies.length-1)+" copias de audio a la papelera? Comprueba la ubicación antes de aceptar."))return;
  if(S.book&&copies.some(x=>x.id===S.book.id)){note.textContent="Cierra la reproducción recargando la página antes de unificar.";return;}
  for(const b of dlg.querySelectorAll("button"))b.disabled=true;
  try{
@@ -354,4 +355,18 @@ async function mergeAudioCopies(f){
  };
  }
  const cancel=document.createElement("button");cancel.textContent="Cancelar";cancel.onclick=()=>dlg.close();dlg.append(cancel);dlg.addEventListener("close",()=>dlg.remove());document.body.append(dlg);dlg.showModal();
+}
+
+async function describeDriveLocation(file){
+ const names=[];let id=file.parents?.[0];const seen=new Set();
+ try{
+ const root=await api("/drive/v3/files/root?fields=id");
+ while(id&&id!==root.id&&!seen.has(id)&&names.length<15){
+ seen.add(id);
+ const p=await api("/drive/v3/files/"+encodeURIComponent(id)+"?fields=id,name,parents");
+ names.unshift(p.name);id=p.parents?.[0];
+ }
+ if(id===root.id)return "Mi unidad"+(names.length?" / "+names.join(" / "):" (raíz)");
+ }catch{}
+ return "Ubicación no autorizada"+(names.length?" / "+names.join(" / "):"")+" · ID "+file.id.slice(-8);
 }
