@@ -153,7 +153,7 @@ async function playFile(file){
   try{await audio.play();status("Reproduciendo "+file.name);}catch(e){status("Audio preparado. Pulsa reproducir.");}
  }catch(e){S.switching=false;status("No se pudo iniciar: "+e.message);throw e;}
 }
-$("clientId").value=localStorage.getItem("pdfNarratorWebClientId")||"";
+$("clientId").value=localStorage.getItem("pdfNarratorWebClientId")||"656144632332-ok4qoi7qcanhnag5pfd5vcgjcrnl6gc7.apps.googleusercontent.com";
 $("connect").addEventListener("click",connect);
 $("disconnect").addEventListener("click",()=>{
  try{if(S.token)google.accounts.oauth2.revoke(S.token,()=>{});}catch{}
