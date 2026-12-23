@@ -35,18 +35,21 @@ async function listFiles(){
  const libs=await queryDrive(children(roots[0].id)+" and name = 'Biblioteca' and "+folder);
  if(libs.length!==1)throw Error("No se encontró una única carpeta Biblioteca.");
  const lib=libs[0], files=[], seen=new Set();
- async function walk(id,depth){
+ async function walk(id,depth,external=false){
  if(depth>8||seen.has(id))return;seen.add(id);
  const rows=await queryDrive(children(id));
  for(const row of rows){
  if(row.mimeType==="application/vnd.google-apps.folder"){
- if(depth===0||row.name==="export"||id===externalId||depth>=2)await walk(row.id,depth+1);
- }else if(AUDIO_EXT.test(row.name)&&(depth>=2))files.push(row);
+ if(depth===0||row.name==="export"||id===externalId||depth>=2)await walk(row.id,depth+1,external||row.id===externalId);
+ }else if(AUDIO_EXT.test(row.name)&&(depth>=2))files.push({...row,libraryAudio:true,priority:external?1:2});
  }
  }
  const top=await queryDrive(children(lib.id)+" and "+folder);
  const externalId=top.find(x=>x.name==="external-audio")?.id;
  await walk(lib.id,0);
+ const keys=new Set(files.map(cloudKey));
+ const legacy=await queryDrive("'root' in parents and (mimeType contains 'audio/' or name contains '.m4b' or name contains '.mp3')");
+ for(const row of legacy)if(keys.has(cloudKey(row))&&!files.some(x=>x.id===row.id))files.push({...row,priority:0,libraryAudio:false});
  const ids=new Set(files.map(x=>x.id));
  const assets=await queryDrive("'root' in parents and (name = '"+PROGRESS_NAME+"' or name contains 'narrator-cover-' or name contains 'narrator-text-')");
  for(const a of assets)if(a.name===PROGRESS_NAME||[...ids].some(id=>a.name==="narrator-cover-"+id||a.name==="narrator-text-"+id+".txt"))files.push(a);
@@ -128,8 +131,8 @@ async function renderBooks(){
   const track=document.createElement("div");track.className="progress-track";const fill=document.createElement("span");fill.style.width=pct+"%";track.append(fill);div.append(track);
   div.appendChild(btn);
   const versions=cloudVersions(f);
-  if(versions.length>1){const info=document.createElement("small");info.className="muted";info.textContent=versions.length+" copias idénticas · una sola ficha";div.append(info);const merge=document.createElement("button");merge.className="cover-edit";merge.textContent="Unificar copias";merge.onclick=()=>mergeAudioCopies(f);div.append(merge);}
-  const coverBtn=document.createElement("button");coverBtn.textContent="Cambiar carátula";coverBtn.className="cover-edit";coverBtn.onclick=()=>chooseCloudCover(f);div.append(coverBtn);const searchBtn=document.createElement("button");searchBtn.className="cover-edit";searchBtn.textContent="Buscar portada";searchBtn.onclick=()=>findOnlineCover(f);div.append(searchBtn);const del=document.createElement("button");del.className="cover-edit";del.textContent="Enviar audio a papelera";del.onclick=()=>trashAudioGroup(f);div.append(del);target.appendChild(div);
+  if(versions.length>1){const info=document.createElement("small");info.className="muted";info.textContent="Copias idénticas agrupadas automáticamente";div.append(info);const merge=document.createElement("button");merge.className="cover-edit";merge.textContent="Ver copias";merge.onclick=async()=>{const locations=await Promise.all(versions.map(async x=>x.name+" — "+await describeDriveLocation(x)));alert("Copia principal: "+f.name+"\n\n"+locations.join("\n")+"\n\nNo se ha eliminado ningún archivo.");};div.append(merge);}
+  const coverBtn=document.createElement("button");coverBtn.textContent="Cambiar carátula";coverBtn.className="cover-edit";coverBtn.onclick=()=>chooseCloudCover(f);div.append(coverBtn);const searchBtn=document.createElement("button");searchBtn.className="cover-edit";searchBtn.textContent="Buscar portada";searchBtn.onclick=()=>findOnlineCover(f);div.append(searchBtn);const del=document.createElement("button");del.className="cover-edit";del.textContent="Enviar audio a papelera";del.onclick=()=>status("Eliminación física desactivada durante la migración.");target.appendChild(div);
  }
 }
 async function playFile(file){
@@ -204,7 +207,7 @@ bind("fontUp","click",()=>{$("reader").style.fontSize=(readerSize=Math.min(32,re
 function readerName(file){return "narrator-text-"+file.id+".txt";}
 async function loadReader(file){
  const reader=$("reader");reader.textContent="Todavía no hay texto asociado.";
- const match=S.files.find(f=>f.name===readerName(file));
+ const match=[file,...cloudVersions(file)].map(v=>S.files.find(f=>f.name===readerName(v))).find(Boolean);
  if(match)try{const t=await(await getBlob(match.id)).text();if(S.book?.id===file.id)reader.textContent=t;}catch(e){if(S.book?.id===file.id)reader.textContent="No se pudo cargar el texto.";}
 }
 bind("attachText","click",async()=>{
@@ -226,11 +229,13 @@ function cloudKey(f){return f.md5Checksum&&f.size?"md5:"+f.md5Checksum.toLowerCa
 function cloudVersions(f){return S.files.filter(x=>(MIME_AUDIO.test(x.mimeType||"")||AUDIO_EXT.test(x.name||""))&&cloudKey(x)===cloudKey(f));}
 function cloudUniqueAudio(){
  const groups=new Map();
- for(const f of S.files.filter(f=>MIME_AUDIO.test(f.mimeType||"")||AUDIO_EXT.test(f.name||""))){
+ for(const f of S.files.filter(x=>x.libraryAudio)){
  const key=cloudKey(f),old=groups.get(key);
- const score=x=>String(S.progress?.items?.[x.id]?.updated_at||"");
- const cover=x=>S.files.some(y=>y.name===coverName(x));
- if(!old||score(f)>score(old)||(score(f)===score(old)&&cover(f)&&!cover(old)))groups.set(key,f);
+ if(!old||f.priority>old.priority)groups.set(key,f);
+ }
+ for(const f of groups.values()){
+ const latest=cloudVersions(f).map(x=>S.progress?.items?.[x.id]).filter(Boolean).sort((a,b)=>String(b.updated_at||"").localeCompare(String(a.updated_at||"")))[0];
+ if(latest&&S.progress?.items)S.progress.items[f.id]={...latest};
  }
  return [...groups.values()];
 }
