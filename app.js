@@ -147,7 +147,9 @@ async function playFile(file){
   const audio=$("audio");audio.pause();audio.removeAttribute("src");
   cleanupUrls();
   status("Preparando "+file.name+"…");
-  const b=(await localAudio(file.id))?.blob||await getBlob(file.id);
+  const cached=await localAudio(file.id);
+  if(!cached&&navigator.onLine)status("Descargando audio completo ("+((Number(file.size)||0)/1048576).toFixed(1)+" MB). Puedes guardarlo desde el menú para evitar esta espera.");
+  const b=cached?.blob||await getBlob(file.id);
   const url=URL.createObjectURL(b);S.objectUrl=url;S.book=file;
   audio.src=url;S.switching=false;
   $("nowTitle").textContent=cloudTitle(file);if($("nowArt")){$("nowArt").textContent=cloudTitle(file);loadCloudCover(file,$("nowArt"));}$("nowAuthor").textContent=/schopenhauer/i.test(file.name)?"Arthur Schopenhauer":"";
