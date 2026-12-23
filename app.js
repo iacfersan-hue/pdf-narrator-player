@@ -2,7 +2,7 @@
 "use strict";
 const S={token:null,tokenClient:null,files:[],book:null,progressId:null,lastSave:0,objectUrl:null,coverUrls:[],writeQueue:Promise.resolve(),switching:false};
 const $=id=>document.getElementById(id);
-const SCOPE="https://www.googleapis.com/auth/drive.file";
+const SCOPE="https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/drive.readonly";
 const MIME_AUDIO=/^audio\//;
 const AUDIO_EXT=/\.(m4b|mp3|m4a|wav|ogg|aac)$/i;
 const PROGRESS_NAME="pdf-narrator-player-progress.json";
@@ -13,19 +13,43 @@ function authorized(){if(!S.token)throw new Error("Conecta tu cuenta de Google."
 async function request(path,opts={}){
  authorized();
  const res=await fetch("https://www.googleapis.com"+path,{...opts,headers:{Authorization:"Bearer "+S.token,...(opts.headers||{})}});
- if(!res.ok){let detail=await res.text();if(res.status===401){try{sessionStorage.removeItem("narratorSession");}catch{}S.token=null;$("connect").disabled=false;$("disconnect").disabled=true;}throw new Error("Google Drive HTTP "+res.status+": "+detail.slice(0,250));}
+ if(!res.ok){let detail=await res.text();if(res.status===401){try{sessionStorage.removeItem("narratorSession71");}catch{}S.token=null;$("connect").disabled=false;$("disconnect").disabled=true;}throw new Error("Google Drive HTTP "+res.status+": "+detail.slice(0,250));}
  return res;
 }
 async function api(path,opts={}){return(await request(path,opts)).json();}
 async function getBlob(id){return(await request("/drive/v3/files/"+encodeURIComponent(id)+"?alt=media")).blob();}
-async function listFiles(){
+async function queryDrive(query){
  let files=[],pageToken;
  do{
-   const q=new URLSearchParams({q:"trashed = false",fields:"nextPageToken,files(id,name,mimeType,description,size,parents,appProperties,md5Checksum)",pageSize:"1000"});
-   if(pageToken)q.set("pageToken",pageToken);
-   const v=await api("/drive/v3/files?"+q);
-   files.push(...(v.files||[]));pageToken=v.nextPageToken;
+ const q=new URLSearchParams({q:"trashed = false and ("+query+")",fields:"nextPageToken,files(id,name,mimeType,description,size,parents,appProperties,md5Checksum,isAppAuthorized)",pageSize:"1000"});
+ if(pageToken)q.set("pageToken",pageToken);
+ const v=await api("/drive/v3/files?"+q);files.push(...(v.files||[]));pageToken=v.nextPageToken;
  }while(pageToken);
+ return files;
+}
+async function listFiles(){
+ const folder="mimeType = 'application/vnd.google-apps.folder'";
+ const children=id=>"'"+id+"' in parents";
+ const roots=await queryDrive("'root' in parents and name = 'PDF Narrator' and "+folder);
+ if(roots.length!==1)throw Error("No se encontró una única carpeta PDF Narrator en Mi unidad.");
+ const libs=await queryDrive(children(roots[0].id)+" and name = 'Biblioteca' and "+folder);
+ if(libs.length!==1)throw Error("No se encontró una única carpeta Biblioteca.");
+ const lib=libs[0], files=[], seen=new Set();
+ async function walk(id,depth){
+ if(depth>8||seen.has(id))return;seen.add(id);
+ const rows=await queryDrive(children(id));
+ for(const row of rows){
+ if(row.mimeType==="application/vnd.google-apps.folder"){
+ if(depth===0||row.name==="export"||id===externalId||depth>=2)await walk(row.id,depth+1);
+ }else if(AUDIO_EXT.test(row.name)&&(depth>=2))files.push(row);
+ }
+ }
+ const top=await queryDrive(children(lib.id)+" and "+folder);
+ const externalId=top.find(x=>x.name==="external-audio")?.id;
+ await walk(lib.id,0);
+ const ids=new Set(files.map(x=>x.id));
+ const assets=await queryDrive("'root' in parents and (name = '"+PROGRESS_NAME+"' or name contains 'narrator-cover-' or name contains 'narrator-text-')");
+ for(const a of assets)if(a.name===PROGRESS_NAME||[...ids].some(id=>a.name==="narrator-cover-"+id||a.name==="narrator-text-"+id+".txt"))files.push(a);
  return files;
 }
 function cleanupUrls(){if(S.objectUrl){URL.revokeObjectURL(S.objectUrl);S.objectUrl=null;}for(const u of S.coverUrls)URL.revokeObjectURL(u);S.coverUrls=[];}
@@ -35,9 +59,9 @@ function connect(){
  localStorage.setItem("pdfNarratorWebClientId",id);
  if(!window.google?.accounts?.oauth2){status("No se pudo cargar Google Identity Services. Comprueba la conexión o el bloqueador de contenido.");return;}
  S.tokenClient=google.accounts.oauth2.initTokenClient({client_id:id,scope:SCOPE,callback:async response=>{
-  if(response.error){status("Google OAuth: "+response.error);return;}
+  if(response.error){status("Google OAuth: "+response.error);return;} if(!google.accounts.oauth2.hasGrantedAllScopes(response,...SCOPE.split(" "))){status("Autoriza ambos permisos para continuar.");return;}
   S.token=response.access_token;
-  try{sessionStorage.setItem("narratorSession",JSON.stringify({token:S.token,expires:Date.now()+Math.max(0,Number(response.expires_in||0)-60)*1000,client:id}));}catch{}
+  try{sessionStorage.setItem("narratorSession71",JSON.stringify({token:S.token,expires:Date.now()+Math.max(0,Number(response.expires_in||0)-60)*1000,client:id}));}catch{}
   $("connect").disabled=true;$("disconnect").disabled=false;
   await reload();
  }});
@@ -130,7 +154,7 @@ $("clientId").value=localStorage.getItem("pdfNarratorWebClientId")||"";
 $("connect").addEventListener("click",connect);
 $("disconnect").addEventListener("click",()=>{
  try{if(S.token)google.accounts.oauth2.revoke(S.token,()=>{});}catch{}
- try{sessionStorage.removeItem("narratorSession");}catch{}
+ try{sessionStorage.removeItem("narratorSession71");}catch{}
  S.token=null;S.book=null;cleanupUrls();$("audio").pause();$("audio").removeAttribute("src");$("libraryPanel").classList.add("hidden");$("playPanel").classList.add("hidden");$("connect").disabled=false;$("disconnect").disabled=true;status("Sesión finalizada.");
 });
 async function uploadAudio(file){
@@ -213,10 +237,10 @@ function cloudUniqueAudio(){
 
 (function restoreSession(){
  try{
- const saved=JSON.parse(sessionStorage.getItem("narratorSession")||"null");
+ const saved=JSON.parse(sessionStorage.getItem("narratorSession71")||"null");
  if(saved&&saved.client===$("clientId").value.trim()&&saved.expires>Date.now()&&typeof saved.token==="string"){
  S.token=saved.token;$("connect").disabled=true;$("disconnect").disabled=false;reload();
- }else sessionStorage.removeItem("narratorSession");
+ }else sessionStorage.removeItem("narratorSession71");
  }catch{}
 })();
 
@@ -314,6 +338,7 @@ $("linkDrive").onclick=linkDriveFiles;
 
 async function trashAudioGroup(f){
  const copies=cloudVersions(f);
+ if(copies.some(x=>!x.isAppAuthorized)){status("Autoriza los archivos con Vincular archivos antes de eliminarlos.");return;}
  if(!confirm("Enviar a la papelera de Google Drive "+copies.length+" archivo(s) de audio de «"+cloudTitle(f)+"»? Los documentos originales, carátulas y progreso se conservarán. Windows podría volver a publicar el audio si sincronizas con la versión anterior."))return;
  try{
  if(S.book&&copies.some(x=>x.id===S.book.id)){ $("audio").pause();await saveProgress();S.book=null;$("audio").removeAttribute("src");$("audio").load();cleanupUrls();$("playPanel").classList.add("hidden");}
@@ -325,6 +350,7 @@ async function trashAudioGroup(f){
 async function mergeAudioCopies(f){
  const copies=cloudVersions(f);
  if(copies.length<2)return;
+ if(copies.some(x=>!x.isAppAuthorized)){status("Autoriza las copias con Vincular archivos antes de unificar.");return;}
  const dlg=document.createElement("dialog"), heading=document.createElement("h2");heading.textContent="Conservar una copia de "+cloudTitle(f);dlg.append(heading);
  const note=document.createElement("p");note.textContent="Selecciona el archivo de la biblioteca principal. Se conservará el progreso más reciente y se enviarán las otras copias de audio a la papelera.";dlg.append(note);
  for(const keep of copies){
