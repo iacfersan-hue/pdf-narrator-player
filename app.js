@@ -149,13 +149,14 @@ async function playFile(file){
   status("Preparando "+file.name+"…");
   const cached=await localAudio(file.id);
   let url,streaming=false;
-  if(!cached&&S.token&&navigator.onLine){try{url=await streamURL(file);streaming=true;}catch{}}
+  /* Streaming temporarily disabled: Safari playback compatibility. */
   if(!url){status(cached?"Abriendo descarga local…":"Descargando audio completo…");url=URL.createObjectURL(cached?.blob||await getBlob(file.id));S.objectUrl=url;}
   S.book=file;S.switching=false;
   $("nowTitle").textContent=cloudTitle(file);if($("nowArt")){$("nowArt").textContent=cloudTitle(file);loadCloudCover(file,$("nowArt"));}$("nowAuthor").textContent=/schopenhauer/i.test(file.name)?"Arthur Schopenhauer":"";
   $("playPanel").classList.remove("hidden");if($("navPlayer"))showCloudSection("player");
   const saved=S.progress.items[file.id]?.seconds||0;
   audio.onloadedmetadata=()=>{if(saved>0&&saved<audio.duration-2)audio.currentTime=saved;};
+  audio.onerror=null;
   audio.src=url;
   if(streaming){audio.onerror=()=>{if(S.book?.id!==file.id)return;audio.onerror=null;status("Streaming no disponible. Usa Descargar o pulsa Reintentar.");};}else audio.onerror=null;
   if($("reader"))loadReader(file);
