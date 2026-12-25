@@ -5,7 +5,7 @@ Los archivos se mantienen privados en Google Drive. El navegador obtiene un toke
 
 ## Activación en Cloudflare
 
-1. Acceder a Workers y Pages en el panel de Cloudflare. Crear un Worker llamado **pdf-narrator-stream** (plan gratuito si está disponible y es adecuado).
+1. Acceder a Workers y Pages en el panel de Cloudflare. Utilizar el Worker existente **shiny-flower-fefe** (plan gratuito si está disponible y es adecuado).
 2. Abrir **Editar código**, sustituir el código de ejemplo por el contenido completo de `worker.mjs` y desplegar. Otra opción es importar este proyecto y seleccionar `cloudflare` como directorio raíz de compilación con la configuración de Wrangler incluida.
 3. En **Configuración > Variables y secretos**, añadir un **secreto** llamado `STREAM_SECRET` (exactamente 64 caracteres hexadecimales generados al azar). En PowerShell de Windows puede generarse localmente así:
 
@@ -18,8 +18,8 @@ Los archivos se mantienen privados en Google Drive. El navegador obtiene un toke
    ```
 
    No enviar el valor por chat ni guardarlo en el repositorio. Desactivar los registros de solicitudes/observabilidad del Worker para evitar registrar enlaces temporales de audio. La fecha de compatibilidad debe ser 2024-11-11 o posterior.
-4. Copiar la dirección HTTPS del Worker, con la forma `https://pdf-narrator-stream.<subdominio>.workers.dev`. En el navegador abrir el endpoint `/health`: debe mostrar `{"service":"pdf-narrator-stream","version":1,"ready":true}`.
-5. Abrir [PDF Narrator Streaming](https://iacfersan-hue.github.io/pdf-narrator-player/stream/), introducir la dirección del Worker propio, pulsar **Comprobar** y **Conectar con Google**.
+4. Copiar la dirección HTTPS del Worker, con la forma `https://shiny-flower-fefe.iacfersan.workers.dev`. En el navegador abrir el endpoint `/health`: debe mostrar `{"service":"pdf-narrator-stream","version":1,"ready":true}`.
+5. Abrir [PDF Narrator Streaming](https://iacfersan-hue.github.io/pdf-narrator-player/stream/), comprobar la dirección del Worker propio ya configurada, pulsar **Comprobar** y **Conectar con Google**.
 6. Seleccionar un audiolibro M4B o MP3 y pulsar Reproducir si Safari solicita interacción adicional. Comprobar avance, pausa, saltos y reproducción con datos móviles. Si la sesión de Google caduca, volver a conectar. El ticket cifrado caduca a los 45 minutos como máximo, y Google puede invalidar su token antes; si la reproducción se interrumpe, reintentar desde la posición guardada.
 
 ## Seguridad y alcance
