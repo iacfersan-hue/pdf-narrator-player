@@ -17,7 +17,7 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 audio{width:100%;margin:16px 0}.time{font-variant-numeric:tabular-nums}#error{white-space:pre-wrap;overflow-wrap:anywhere}.controls{justify-content:center}.controls button{flex:1;max-width:180px}#player{text-align:center}#nowTitle{overflow-wrap:anywhere}#notice{border-left:3px solid var(--accent);padding-left:12px}summary{cursor:pointer} [hidden]{display:none!important}
 </style>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
-<script src="./app.js?v=1" defer></script>
+<script src="./app.js?v=2" defer></script>
 </head>
 <body>
 <header><h1>PDF Narrator Streaming</h1><a href="../">Reproductor anterior</a></header>
@@ -25,7 +25,7 @@ audio{width:100%;margin:16px 0}.time{font-variant-numeric:tabular-nums}#error{wh
 <section id="setup">
 <h2>Conexión</h2>
 <label for="worker">Dirección de tu servidor de streaming</label>
-<div class="row"><input id="worker" type="url" class="grow" placeholder="https://pdf-narrator-stream.…workers.dev" autocomplete="off"><button id="check">Comprobar</button></div>
+<div class="row"><input id="worker" type="url" class="grow" placeholder="https://shiny-flower-fefe.iacfersan.workers.dev" autocomplete="off"><button id="check">Comprobar</button></div>
 <p class="muted" id="serverStatus" role="status">Pendiente de activar Cloudflare.</p>
 <details><summary>Privacidad y configuración</summary><p class="muted">Introduce exclusivamente la dirección del Worker que tú controlas. Al escuchar, se le envía una autorización temporal de solo lectura de Google Drive. El servidor transmite el archivo elegido sin guardar su audio ni publicar tu biblioteca. El enlace temporal de reproducción caduca. No compartas ese enlace.</p>
 <label for="client">ID público OAuth de Google</label><input id="client" class="grow" autocomplete="off" style="width:100%">
