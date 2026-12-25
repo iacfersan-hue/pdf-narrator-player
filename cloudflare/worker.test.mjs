@@ -1,0 +1,41 @@
+import assert from "node:assert/strict";
+import worker from "./worker.mjs";
+const origin="https://iacfersan-hue.github.io", base="https://pdf-narrator-stream.example.workers.dev";
+const env={STREAM_SECRET:"b1".repeat(32)};
+const token="test-token-not-a-real-credential";
+const calls=[];
+const content=Uint8Array.from({length:100},(_,i)=>i);
+globalThis.fetch=async (url,opts)=>{
+  calls.push({url,opts});
+  assert.equal(opts.headers.Authorization,"Bearer "+token);
+  assert.equal(opts.cache,"no-store");
+  if(url.includes("fields="))return Response.json({id:"test123",name:"sample.m4b",size:"100",capabilities:{canDownload:true}});
+  const r=opts.headers.Range;
+  if(r==="bytes=0-1")return new Response(content.slice(0,2),{status:206,headers:{"Content-Length":"2","Content-Range":"bytes 0-1/100"}});
+  if(r==="bytes=90-")return new Response(content.slice(90),{status:206,headers:{"Content-Length":"10","Content-Range":"bytes 90-99/100"}});
+  if(r==="bytes=100-")return new Response(null,{status:416});
+  return new Response(content,{status:200,headers:{"Content-Length":"100"}});
+};
+const req=(path,init={},e=env)=>worker.fetch(new Request(base+path,init),e);
+const health=await req("/health");assert.equal(health.status,200);assert.equal((await health.json()).ready,true);
+assert.equal((await req("/health",{},{})).status,503);
+const create=()=>req("/ticket",{method:"POST",headers:{Origin:origin,Authorization:"Bearer "+token,"Content-Type":"application/json"},body:JSON.stringify({id:"test123"})});
+assert.equal((await req("/ticket",{method:"POST",headers:{Origin:"https://evil.example"}})).status,403);
+const r=await create();assert.equal(r.status,200);
+const t=await r.json();assert.ok(t.expires>Date.now());assert.ok(!t.url.includes(token));
+const path=new URL(t.url).pathname;
+const h=await req(path,{method:"HEAD",headers:{Origin:origin}});assert.equal(h.status,200);assert.equal(h.headers.get("Content-Length"),"100");assert.equal(h.headers.get("Accept-Ranges"),"bytes");
+for (const [range,len,start] of [["bytes=0-1",2,0],["bytes=90-",10,90]]) {
+ const v=await req(path,{headers:{Origin:origin,Range:range}});
+ assert.equal(v.status,206);assert.equal(v.headers.get("Content-Type"),"audio/mp4");assert.match(v.headers.get("Cache-Control"),/no-store/);
+ assert.equal(v.headers.get("Content-Length"),String(len));
+ assert.deepEqual(new Uint8Array(await v.arrayBuffer()),content.slice(start,start+len));
+}
+assert.equal((await req(path,{headers:{Range:"bytes=100-"}})).status,416);
+assert.equal((await req(path,{headers:{Range:"bytes=0-1,4-5"}})).status,416);
+assert.equal((await req(path,{headers:{Origin:"https://evil.example"}})).status,403);
+const corrupt=path.slice(0,15)+(path[15]==="a"?"b":"a")+path.slice(16);
+assert.equal((await req(corrupt)).status,401);
+const noRange=await req(path);assert.equal(noRange.status,200);assert.deepEqual(new Uint8Array(await noRange.arrayBuffer()),content);
+const originalNow=Date.now;Date.now=()=>t.expires+1;assert.equal((await req(path)).status,401);Date.now=originalNow;
+console.log("PASS: health, auth, encrypted ticket, HEAD, start/end ranges, invalid range, origin, tampering, full stream, expiry.");
