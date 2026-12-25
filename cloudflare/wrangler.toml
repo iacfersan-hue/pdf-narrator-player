@@ -1,0 +1,6 @@
+name = "pdf-narrator-stream"
+main = "worker.mjs"
+compatibility_date = "2025-01-01"
+workers_dev = true
+[observability]
+enabled = false
