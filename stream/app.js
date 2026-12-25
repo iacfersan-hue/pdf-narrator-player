@@ -5,12 +5,12 @@ const clientDefault="656144632332-ok4qoi7qcanhnag5pfd5vcgjcrnl6gc7.apps.googleus
 const S={worker:null,token:null,expires:0,files:[],current:null,serial:0,ready:false,pending:null,remote:{},lastSave:0};
 const supported=/\.(m4b|m4a|mp3|wav|aac|ogg)$/i;
 const storage={get(k){try{return localStorage.getItem(k);}catch{return null;}},set(k,v){try{localStorage.setItem(k,v);}catch{}}};
-$("worker").value=storage.get("narratorStreamWorker")||"";
+$("worker").value="https://shiny-flower-fefe.iacfersan.workers.dev";
 $("client").value=storage.get("pdfNarratorWebClientId")||clientDefault;
 const status=t=>{$("error").textContent=t;};
 const playerStatus=t=>{$("playStatus").textContent=t;};
 const fmt=s=>{s=Math.max(0,Math.floor(Number(s)||0));return [Math.floor(s/3600),String(Math.floor(s/60)%60).padStart(2,"0"),String(s%60).padStart(2,"0")].join(":");};
-function workerURL(){const u=new URL($("worker").value.trim());if(u.protocol!=="https:"||!/^pdf-narrator-stream\.[a-z0-9-]+\.workers\.dev$/.test(u.hostname)||u.port||u.username||u.password||u.search||u.hash||u.pathname!=="/")throw Error("Introduce la URL HTTPS de tu propio Worker pdf-narrator-stream.");return u.origin;}
+function workerURL(){const u=new URL($("worker").value.trim());if(u.protocol!=="https:"||u.hostname!=="shiny-flower-fefe.iacfersan.workers.dev"||u.port||u.username||u.password||u.search||u.hash||u.pathname!=="/")throw Error("Introduce la URL HTTPS del Worker shiny-flower-fefe.iacfersan.workers.dev.");return u.origin;}
 async function check(){
  S.worker=null;$("connect").disabled=true;
  try{
